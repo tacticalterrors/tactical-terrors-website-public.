@@ -47,9 +47,10 @@ async function loadMyTeam() {
     $("teamRegionForm").hidden = !captain || !!myTeam.region;
     $("teamLogoForm").hidden = !captain;
     $("editTeamRegion").value = myTeam.region || "";
-    $("teamRoster").innerHTML = (myTeam.team_members||[]).map(m => {
+    $("teamRoster").innerHTML = (myTeam.team_members||[]).slice().sort((a,b)=>Number(b.user_id===myTeam.captain_id)-Number(a.user_id===myTeam.captain_id)).map(m => {
       const profile=m.profiles||{};
-      return `<span>${esc(profile.gamertag||"Player")} <i>${esc(profile.platform||"")}</i> · ${esc(m.role)} ${captain && m.role==="player" ? `<button class="small ghost" data-remove-player="${m.user_id}">Remove</button>` : ""}</span>`;
+      const isCaptain=m.user_id===myTeam.captain_id;
+      return `<span class="${isCaptain?"captain-roster-member":""}">${esc(profile.gamertag||"Player")}${isCaptain?" (Captain)":""} <i>${esc(profile.platform||"")}</i> · ${esc(m.role)} ${captain && m.role==="player" ? `<button class="small ghost" data-remove-player="${m.user_id}">Remove</button>` : ""}</span>`;
     }).join("") || '<span>Captain roster entry is being prepared.</span>';
     $("addPlayerForm").hidden = !captain || (myTeam.team_members||[]).length>=8;
     document.querySelectorAll("[data-remove-player]").forEach(b=>b.onclick=async()=>{
@@ -91,7 +92,7 @@ async function loadLadder() {
   document.querySelectorAll("[data-challenge]").forEach(b => b.onclick = () => createChallenge(b.dataset.challenge));
 }
 async function loadTeams() {
-  const { data, error } = await db.from("teams").select("id,name,tag,logo_url,region,status,ladder_position,captain_id,team_members(profiles(gamertag,platform))").order("created_at",{ascending:false});
+  const { data, error } = await db.from("teams").select("id,name,tag,logo_url,region,status,ladder_position,captain_id,team_members(user_id,profiles(gamertag,platform))").order("created_at",{ascending:false});
   if (error) { notice("Could not load teams: "+error.message,true); return; }
   const { data: matches, error: matchError } = await db.from("matches").select("winner_team_id,challenges(challenger_team_id,challenged_team_id)").eq("status","confirmed");
   if (matchError) { notice("Could not load team records: "+matchError.message,true); return; }
@@ -110,14 +111,14 @@ async function loadTeams() {
   $("teamDetail").hidden = true;
   cards.innerHTML = (data||[]).map(t => {
     const r = records[t.id] || {wins:0,losses:0};
-    const roster = (t.team_members||[]).map(m => `<span>${esc(m.profiles?.gamertag||"Player")} <i>${esc(m.profiles?.platform||"")}</i></span>`).join("");
+    const roster = (t.team_members||[]).slice().sort((a,b)=>Number(b.user_id===t.captain_id)-Number(a.user_id===t.captain_id)).map(m => `<span class="${m.user_id===t.captain_id?"captain-roster-member":""}">${esc(m.profiles?.gamertag||"Player")}${m.user_id===t.captain_id?" (Captain)":""} <i>${esc(m.profiles?.platform||"")}</i></span>`).join("");
     return `<button type="button" class="team-card team-select" data-team-id="${t.id}" style="display:block;width:100%;text-align:left;color:inherit;cursor:pointer"><div class="team-head"><div class="ladder-team">${t.logo_url ? `<img class="team-logo" src="${esc(t.logo_url)}" alt="${esc(t.name)} logo" loading="lazy">` : ""}<b>${esc(t.name)}</b></div><span class="pill">${esc(t.status)}</span></div><p class="muted">${regionFlag(t.region)} ${esc(t.tag)} · ${esc(t.region||"Region not set")} · ${t.ladder_position ? "#"+t.ladder_position : "Awaiting position"}</p><div class="roster">${roster}</div><p class="muted">Record: <strong class="record-win">${r.wins} wins</strong> · <strong class="record-loss">${r.losses} losses</strong></p><small class="muted">Select to view team profile →</small></button>`;
   }).join("") || '<p class="muted">No teams registered yet.</p>';
   document.querySelectorAll("[data-team-id]").forEach(b => b.onclick = () => {
     const t = (data||[]).find(team => team.id === b.dataset.teamId);
     if (!t) return;
     const r = records[t.id] || {wins:0,losses:0};
-    const roster = (t.team_members||[]).map(m => `<span>${esc(m.profiles?.gamertag||"Player")} <i>${esc(m.profiles?.platform||"")}</i></span>`).join("") || '<span>No roster members listed.</span>';
+    const roster = (t.team_members||[]).slice().sort((a,b)=>Number(b.user_id===t.captain_id)-Number(a.user_id===t.captain_id)).map(m => `<span class="${m.user_id===t.captain_id?"captain-roster-member":""}">${esc(m.profiles?.gamertag||"Player")}${m.user_id===t.captain_id?" (Captain)":""} <i>${esc(m.profiles?.platform||"")}</i></span>`).join("") || '<span>No roster members listed.</span>';
     $("teamDetailContent").innerHTML = `<div class="team-head"><div class="ladder-team">${t.logo_url ? `<img class="team-profile-logo" src="${esc(t.logo_url)}" alt="${esc(t.name)} logo">` : ""}<h2>${esc(t.name)}</h2></div><span class="pill">${esc(t.status)}</span></div><p class="muted">${regionFlag(t.region)} ${esc(t.tag)} · ${esc(t.region||"Region not set")} · ${t.ladder_position ? "Ladder position #"+t.ladder_position : "Awaiting ladder position"}</p><div class="grid"><div class="hero-card"><strong>${r.wins}</strong><p>Wins</p></div><div class="hero-card"><strong>${r.losses}</strong><p>Losses</p></div></div><h3>Team roster</h3><div class="roster">${roster}</div>`;
     cards.hidden = true;
     $("teamDetail").hidden = false;
