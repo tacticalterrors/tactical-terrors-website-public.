@@ -6,25 +6,25 @@ const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const MW4_MAPS = ["Cachette","Coal","Lithium","Lotus","Mumbai","Munition","Nautical","Reactor U92","Rooftops","Sentry","Silkworm","Transit 213","Backstab","Canyon","Shoot House"];
 const MW4_MAP_IMAGES = {"Cachette":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/cachette/MW4-CACHETTE-001.webp","Coal":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/coal/MW4-COAL-001.webp","Lithium":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/lithium/MW4-LITHIUM-001.webp","Lotus":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/lotus/MW4-LOTUS-001.webp","Mumbai":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/mumbai/MW4-MUMBAI-001.webp","Munition":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/munition/MW4-MUNITION-001.webp","Nautical":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/nautical/MW4-NAUTICAL-001.webp","Reactor U92":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/reactor-u92/MW4-REACTOR-U92-001.webp","Rooftops":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/rooftops/MW4-ROOFTOPS-001.webp","Sentry":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/sentry/MW4-SENTRY-001.webp","Silkworm":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/silkworm/MW4-SILKWORM-001.webp","Transit 213":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/transit-213/MW4-TRANSIT-213-001.webp","Backstab":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/blog/body/mw4/s1-mp-dmz-announcement/MW4-SEASON-1-ANNOUNCEMENT-003.webp","Canyon":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/blog/body/mw4/s1-mp-dmz-announcement/MW4-SEASON-1-ANNOUNCEMENT-005.webp","Shoot House":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/blog/body/mw4/s1-mp-dmz-announcement/MW4-SEASON-1-ANNOUNCEMENT-007.webp"};
 const $ = (id) => document.getElementById(id);
-let user = null, isAdmin = false, myTeam = null;
+let user = null, isAdmin = false, myTeam = null, hasPlayerProfile = false;
 
 function notice(message, error=false) {
   const el = $("notice"); el.textContent = message; el.className = error ? "notice error" : "notice";
   el.hidden = false; window.setTimeout(() => el.hidden = true, 5500);
 }
 function esc(v="") { return String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
-function show(id) { document.querySelectorAll(".panel").forEach(p => p.hidden = p.id !== id); $("accountArea").hidden = id !== "teamsPanel" || !user; $("profileSetup").hidden = id !== "profilePanel" || !!document.getElementById("editGamertag").value; document.querySelectorAll("[data-panel]").forEach(b => b.classList.toggle("active", b.dataset.panel === id)); }
+function show(id) { document.querySelectorAll(".panel").forEach(p => p.hidden = p.id !== id); $("accountArea").hidden = id !== "teamsPanel" || !user; $("profileSetup").hidden = id !== "profilePanel" || !!document.getElementById("editGamertag").value; if(id === "teamRegisterPanel"){const canRegister=!!user && hasPlayerProfile && !myTeam;$("teamForm").hidden=!canRegister;$("teamRegisterAccessNotice").hidden=canRegister;$("teamRegisterAccessNotice").textContent=!user?"You must sign in to your player account before you can register a team.":!hasPlayerProfile?"Please complete your player profile before registering a team.": "Your account is already linked to a team."; } document.querySelectorAll("[data-panel]").forEach(b => b.classList.toggle("active", b.dataset.panel === id)); }
 async function refreshSession() {
   const { data } = await db.auth.getSession(); user = data.session?.user ?? null;
-  $("accountArea").hidden = true; $("challengesNav").hidden = !user; $("matchesNav").hidden = !user;
+  hasPlayerProfile = false; $("accountArea").hidden = true; $("challengesNav").hidden = !user; $("matchesNav").hidden = !user;
   $("accountLabel").textContent = user?.email || ""; $("logoutBtn").hidden = !user;
   if (user) {
     const { data: p } = await db.from("profiles").select("*").eq("id",user.id).maybeSingle();
-    if (!p) { $("profileSetup").hidden = false; $("teamRegisterNav").hidden = true; }
-    else { $("profileSetup").hidden = true; $("profileNav").hidden = false; $("editGamertag").value=p.gamertag||""; $("editActivisionId").value=p.activision_id||""; $("editPlatform").value=p.platform||"Xbox"; $("editUsername").value=p.username||""; await loadMyTeam(); $("teamRegisterNav").hidden = !!myTeam; }
+    if (!p) { $("profileSetup").hidden = false; }
+    else { hasPlayerProfile = true; $("profileSetup").hidden = true; $("profileNav").hidden = false; $("editGamertag").value=p.gamertag||""; $("editActivisionId").value=p.activision_id||""; $("editPlatform").value=p.platform||"Xbox"; $("editUsername").value=p.username||""; await loadMyTeam(); }
     const { data: admin } = await db.rpc("current_user_is_admin");
     isAdmin = !!admin; $("adminNav").hidden = !isAdmin;
-  } else { isAdmin = false; myTeam = null; $("adminNav").hidden = true; $("profileNav").hidden = true; $("teamRegisterNav").hidden = true; }
+  } else { isAdmin = false; myTeam = null; $("adminNav").hidden = true; $("profileNav").hidden = true; }
   await Promise.all([loadLadder(),loadTeams(),loadChallenges(),loadMatches()]);
 }
 async function loadMyTeam() {
@@ -39,8 +39,7 @@ async function loadMyTeam() {
     myTeam = data || null;
   } else myTeam = null;
   $("myTeamLabel").textContent = myTeam ? myTeam.name + " · " + (myTeam.region || "Region not set") + " · " + (myTeam.status || "") : "Not in a team";
-  $("teamRegisterNav").hidden = !user || !!myTeam;
-  $("teamForm").hidden = !!myTeam;
+  $("teamForm").hidden = !user || !hasPlayerProfile || !!myTeam;
   $("teamRosterArea").hidden = !myTeam;
   if (myTeam) {
     const captain = myTeam.captain_id === user.id;
