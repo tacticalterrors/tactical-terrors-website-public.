@@ -3,7 +3,7 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 const SUPABASE_URL = "https://eqihrvghatrqtgtfldeu.supabase.co";
 const SUPABASE_KEY = "sb_publishable_6ba-701nOpTNzZWnU81i8g_RdmH7x_A";
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
-const MW4_MAPS = ["Cachette","Coal","Lithium","Lotus","Mumbai","Munition","Nautical","Reactor U92","Rooftops","Sentry","Silkworm","Transit 213","Shipment","Backstab","Canyon","Shoot House","Kill Block: Crash"];
+const MW4_MAPS = ["Cachette","Coal","Lithium","Lotus","Mumbai","Munition","Nautical","Reactor U92","Rooftops","Sentry","Silkworm","Transit 213","Backstab","Canyon","Shoot House"];
 const $ = (id) => document.getElementById(id);
 let user = null, isAdmin = false, myTeam = null;
 
