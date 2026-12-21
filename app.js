@@ -210,7 +210,29 @@ $("enterResultForm").onsubmit=async e=>{
   if(!file) return notice("Upload the match screenshot evidence.",true);
   await submitResult(matchOption.value,winner,file);
 };
-$("loginForm").onsubmit=async e=>{e.preventDefault();const credentials={email:$("email").value.trim(),password:$("password").value};const result=await db.auth.signInWithPassword(credentials);if(result.error)notice(result.error.message,true);else{notice("Signed in.");await refreshSession();show("ladderPanel");}};
+$("loginForm").onsubmit=async e=>{
+  e.preventDefault();
+  const button=$("loginForm").querySelector('button[type="submit"]');
+  button.disabled=true;
+  button.textContent="Signing in…";
+  try {
+    const credentials={email:$("email").value.trim(),password:$("password").value};
+    const result=await db.auth.signInWithPassword(credentials);
+    if(result.error){notice(result.error.message,true);return;}
+    user=result.data.user;
+    show("ladderPanel");
+    notice("Signed in.");
+    try { await refreshSession(); }
+    catch(refreshError) { console.error("Post-login refresh failed:",refreshError); notice("Signed in, but some team information could not load. Please refresh the page.",true); }
+    show("ladderPanel");
+  } catch(loginError) {
+    console.error("Sign-in failed:",loginError);
+    notice("Sign-in could not complete: "+(loginError.message||"Please try again."),true);
+  } finally {
+    button.disabled=false;
+    button.textContent="Sign in";
+  }
+};
 $("signupForm").onsubmit=async e=>{e.preventDefault();const credentials={email:$("signupEmail").value.trim(),password:$("signupPassword").value};const result=await db.auth.signUp(credentials);if(result.error)notice(result.error.message,true);else{notice("Registration started. Check your email if confirmation is enabled.");$("signupForm").reset();}};
 $("logoutBtn").onclick=async()=>{await db.auth.signOut(); await refreshSession();};
 $("forgotPasswordBtn").onclick=async()=>{const email=$("email").value.trim()||prompt("Enter the email address used for your TTR account:");if(!email)return;const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin});if(error)notice(error.message,true);else notice("Password reset email sent. Check your inbox and junk folder.");};
