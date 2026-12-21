@@ -70,5 +70,30 @@ footer{border-top:1px solid var(--line);padding:22px 0;color:var(--muted);font-s
 <section class="panel" id="gameSettingsPanel" hidden><h2>MW4 Hardcore Search &amp; Destroy settings</h2><p class="sub">All TTR ladder matches must use Hardcore Search &amp; Destroy, 4v4. Select the in-game Hardcore ruleset before starting. Core Search &amp; Destroy is not allowed. The restricted-items list below is the TTR competitive baseline; check for league updates before each match.</p><h3>Match format</h3><div class="rules"><div class="rule"><b>Game mode</b>Search &amp; Destroy · Hardcore · 4v4.</div><div class="rule"><b>Round win limit</b>First team to 6 rounds wins.</div><div class="rule"><b>Round time</b>1 minute 30 seconds.</div><div class="rule"><b>Lives</b>One life per player each round. No respawns.</div><div class="rule"><b>Bomb settings</b>45-second bomb timer · 5-second plant · 7.5-second defuse.</div><div class="rule"><b>Teams</b>Sides switch every round. No win-by-two.</div></div><h3 style="margin-top:26px">Competitive map pool</h3><div class="team-grid"><div class="team-card"><b>Coal</b></div><div class="team-card"><b>Lotus</b></div><div class="team-card"><b>Munition</b></div><div class="team-card"><b>Reactor U92</b></div><div class="team-card"><b>Rooftops</b></div><div class="team-card"><b>Silkworm</b></div></div><h3 style="margin-top:26px">Restricted weapons</h3><p class="muted">The following weapon categories are not permitted:</p><ul><li>All light machine guns (LMGs).</li><li>All marksman rifles.</li><li>All shotguns.</li><li>All launchers used as secondary weapons.</li><li>Astaroth .57 and Signal 50 sniper rifles.</li></ul><h3>Restricted attachments</h3><ul><li>All APEX attachments and all lasers.</li><li>Restricted muzzles: FTAC Lonestar, Expedite Drill L4, SFO Proto-33, Demo Ironshade, XRK Herder 40, FSS Crackdown, FSS IS40, XRK Mil-Tac Suppressor, FSS IS300, Ivanov QR600, DS RKT-90, Gauge-12 Mono and TT Solgae F7.</li><li>Restricted optics: Bruen THRM-60 Optic, Schlager Night View Pro, RVX9 Thermo, Luca Stormwatch and Bruen Maestro.</li><li>Underbarrels: Miri 40mm and TV Judicator.</li><li>Akimbo rear grip and Han 86 Silenced 413mm barrel.</li><li>All long barrels on the Vel-46 SMG.</li></ul><h3>Restricted perks</h3><div class="rules"><div class="rule"><b>Perk 1</b>Quick Fix · Overkill · High Alert · Ghost · Resupply.</div><div class="rule"><b>Perk 2</b>Hardline · Birds Eye.</div><div class="rule"><b>Perk 3</b>Lethal Reach · Combat Grid · Scavenger · Tracker · Cold-Blooded.</div></div><p class="muted">Perks not listed above are permitted under CDL V1.0.</p><h3>Restricted equipment</h3><div class="rules"><div class="rule"><b>Tactical equipment</b>Flash Grenade · Snapshot Grenade · Heartbeat Sensor · Shock Stick · Decoy Grenade · Stim · Screamer Mine.</div><div class="rule"><b>Lethal equipment</b>Drill Charge · Proximity Mine · Zip Gun · Trip Wire · Thermite · Molotov Cocktail · Claymore · C4 · Throwing Knife.</div><div class="rule"><b>Field upgrades</b>Portable Radar · DDOS · Munitions Box · SAM Airburst Turret · Riot Shield · Seeker Drone · Inflatable Decoy · Recon Drone · Razor Wire Trap · Tactical Insertion.</div></div><h3>Restricted scorestreaks</h3><p class="muted">UAV · Bomb Glider · Care Package · Impact Warhead · Artillery Beacon · Crossfire · Combat Drone · Counter UAV · Wheelson · Railgun Sentry · Attack Helicopter · Deathstalker · Advanced UAV · Argonaut · Gunship · Air Lockdown.</p><h3>Match conduct and evidence</h3><ul><li>Use the in-game Hardcore Search &amp; Destroy mode and verify Hardcore is active in the lobby before every map. Core mode is not permitted.</li><li>Tactical Sprint must be ON and Forced Double Tap Sprint must be ON.</li><li>Glitches, exploits and out-of-map spots are prohibited.</li><li>Both captains should check the lobby settings and loadouts before starting.</li><li>Screenshot evidence is compulsory and both captains must confirm the result.</li></ul><p class="muted">Ruleset reference: MW4 CDL 2027 Competitive Settings V1.0. This is the current baseline and may change if the CDL publishes an update.</p></section><section class="panel" id="adminPanel" hidden><h2>Admin control centre</h2><p class="sub">Approve teams, assign each team to the EU or North American league, and set its position within that league.</p><button id="adminRefresh" class="ghost">Refresh teams</button><div id="adminTeams"></div><h2 style="margin-top:28px">Match disputes</h2><p class="sub">Review disputes raised by either team and record the admin decision.</p><div id="adminDisputes"></div></section>
 </main>
 <footer><div class="wrap">TACTICAL TERRORS · TTR · MW4 CHALLENGE LADDER</div></footer>
+<script>
+(function(){
+  window.addEventListener("error",function(e){
+    var n=document.getElementById("notice");
+    if(n){n.hidden=false;n.className="notice error";n.textContent="Website script error: "+(e.message||"A script failed to load")+". Please send this message to TTR support.";}
+  });
+  window.addEventListener("unhandledrejection",function(e){
+    var n=document.getElementById("notice");
+    if(n){n.hidden=false;n.className="notice error";n.textContent="Website loading error: "+(e.reason&&e.reason.message||String(e.reason))+". Please send this message to TTR support.";}
+  });
+  document.addEventListener("submit",function(e){
+    if(e.target&&e.target.id==="loginForm"){
+      var b=e.target.querySelector('button[type="submit"]');
+      if(b){b.textContent="Checking sign-in…";b.disabled=true;}
+      setTimeout(function(){
+        if(b&&b.disabled){
+          b.disabled=false;b.textContent="Sign in";
+          var n=document.getElementById("notice");
+          if(n){n.hidden=false;n.className="notice error";n.textContent="The sign-in script did not respond. Please send TTR support a screenshot of this message.";}
+        }
+      },2500);
+    }
+  },true);
+})();
+</script>
 <script type="module" src="./app.js"></script>
 </body></html>
