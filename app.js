@@ -1,0 +1,110 @@
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+const SUPABASE_URL = "https://eqihrvghatrqtgtfldeu.supabase.co";
+const SUPABASE_KEY = "sb_publishable_6ba-701nOpTNzZWnU81i8g_RdmH7x_A";
+const db = createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = (id) => document.getElementById(id);
+let user = null, isAdmin = false, myTeam = null;
+
+function notice(message, error=false) {
+  const el = $("notice"); el.textContent = message; el.className = error ? "notice error" : "notice";
+  el.hidden = false; window.setTimeout(() => el.hidden = true, 5500);
+}
+function esc(v="") { return String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function show(id) { document.querySelectorAll(".panel").forEach(p => p.hidden = p.id !== id); document.querySelectorAll("[data-panel]").forEach(b => b.classList.toggle("active", b.dataset.panel === id)); }
+async function refreshSession() {
+  const { data } = await db.auth.getSession(); user = data.session?.user ?? null;
+  $("authArea").hidden = !!user; $("accountArea").hidden = !user;
+  $("accountLabel").textContent = user?.email || "";
+  if (user) {
+    const { data: p } = await db.from("profiles").select("*").eq("id",user.id).maybeSingle();
+    if (!p) $("profileSetup").hidden = false;
+    else { $("profileSetup").hidden = true; await loadMyTeam(); }
+    const { data: admin } = await db.rpc("current_user_is_admin");
+    isAdmin = !!admin; $("adminNav").hidden = !isAdmin;
+  } else { isAdmin = false; myTeam = null; $("adminNav").hidden = true; }
+  await Promise.all([loadLadder(),loadTeams(),loadChallenges(),loadMatches()]);
+}
+async function loadMyTeam() {
+  const { data } = await db.from("teams").select("*,team_members(user_id,role,profiles(gamertag,platform))").eq("captain_id",user.id).maybeSingle();
+  myTeam = data || null;
+  if (!myTeam) {
+    const { data: member } = await db.from("team_members").select("team_id,teams(*)").eq("user_id",user.id).maybeSingle();
+    myTeam = member?.teams || null;
+  }
+  $("myTeamLabel").textContent = myTeam ? myTeam.name + " · " + (myTeam.status || "") : "Not in a team";
+}
+async function loadLadder() {
+  const { data, error } = await db.from("teams").select("id,name,tag,ladder_position,status,cooldown_until").eq("status","approved").not("ladder_position","is",null).order("ladder_position");
+  if (error) return;
+  $("ladderRows").innerHTML = (data||[]).map(t => `<tr><td>#${t.ladder_position}</td><td><strong>${esc(t.name)}</strong><small>${esc(t.tag)}</small></td><td>${t.cooldown_until && new Date(t.cooldown_until)>new Date() ? "24h cooldown" : "Ready"}</td><td><button class="small" data-challenge="${t.id}">Challenge</button></td></tr>`).join("") || '<tr><td colspan="4">No approved teams on the ladder yet.</td></tr>';
+  document.querySelectorAll("[data-challenge]").forEach(b => b.onclick = () => createChallenge(b.dataset.challenge));
+}
+async function loadTeams() {
+  const { data } = await db.from("teams").select("id,name,tag,status,ladder_position,captain_id,team_members(profiles(gamertag,platform))").order("created_at",{ascending:false});
+  $("teamCards").innerHTML = (data||[]).map(t => `<article class="team-card"><div class="team-head"><b>${esc(t.name)}</b><span class="pill">${esc(t.status)}</span></div><p class="muted">${esc(t.tag)} · ${t.ladder_position ? "#"+t.ladder_position : "Awaiting position"}</p><div class="roster">${(t.team_members||[]).map(m=>`<span>${esc(m.profiles?.gamertag||"Player")} <i>${esc(m.profiles?.platform||"")}</i></span>`).join("")}</div></article>`).join("") || '<p class="muted">No teams registered yet.</p>';
+}
+async function loadChallenges() {
+  if (!user) { $("challengeList").innerHTML = '<p class="muted">Sign in to view your challenges.</p>'; return; }
+  const { data } = await db.from("challenges").select("*,challenger:teams!challenges_challenger_team_id_fkey(name,tag,ladder_position,captain_id),challenged:teams!challenges_challenged_team_id_fkey(name,tag,ladder_position,captain_id)").order("proposed_at",{ascending:false});
+  $("challengeList").innerHTML = (data||[]).map(c => {
+    const incoming = c.challenged?.captain_id === user.id && c.status === "pending";
+    return `<article class="item"><b>${esc(c.challenger?.name)} (#${c.challenger?.ladder_position}) → ${esc(c.challenged?.name)} (#${c.challenged?.ladder_position})</b><p class="muted">${esc(c.status)}</p>${incoming ? `<button data-accept="${c.id}">Accept</button> <button class="ghost" data-decline="${c.id}">Decline</button>` : ""}</article>`;
+  }).join("") || '<p class="muted">No challenges yet.</p>';
+  document.querySelectorAll("[data-accept]").forEach(b=>b.onclick=()=>respond(b.dataset.accept,true));
+  document.querySelectorAll("[data-decline]").forEach(b=>b.onclick=()=>respond(b.dataset.decline,false));
+}
+async function loadMatches() {
+  if (!user) { $("matchList").innerHTML = '<p class="muted">Sign in to view matches.</p>'; return; }
+  const { data } = await db.from("matches").select("*,challenges(challenger:teams!challenges_challenger_team_id_fkey(id,name,captain_id),challenged:teams!challenges_challenged_team_id_fkey(id,name,captain_id))").order("created_at",{ascending:false});
+  $("matchList").innerHTML = (data||[]).map(m => {
+    const c=m.challenges||{}, mine = c.challenger?.captain_id===user.id || c.challenged?.captain_id===user.id;
+    const otherConfirmed = c.challenger?.captain_id===user.id ? m.challenged_confirmed : m.challenger_confirmed;
+    return `<article class="item"><b>${esc(c.challenger?.name)} vs ${esc(c.challenged?.name)}</b><p class="muted">${esc(m.status.replaceAll("_"," "))}</p>${m.evidence_path ? '<span class="muted">Screenshot evidence submitted</span>' : ""}${mine && m.status==="awaiting_confirmation" && !otherConfirmed ? `<button data-confirm="${m.id}">Confirm result</button>` : ""}${mine && m.status==="awaiting_result" ? `<button data-result="${m.id}" data-a="${c.challenger?.id}" data-b="${c.challenged?.id}">Submit result</button>` : ""}</article>`;
+  }).join("") || '<p class="muted">No matches yet.</p>';
+  document.querySelectorAll("[data-confirm]").forEach(b=>b.onclick=()=>confirmResult(b.dataset.confirm));
+  document.querySelectorAll("[data-result]").forEach(b=>b.onclick=()=>submitResult(b.dataset.result,b.dataset.a,b.dataset.b));
+}
+async function createChallenge(targetId) {
+  if (!user || !myTeam) return notice("Sign in and join a team before challenging.",true);
+  if (myTeam.id===targetId) return notice("You cannot challenge your own team.",true);
+  const { error } = await db.from("challenges").insert({challenger_team_id:myTeam.id,challenged_team_id:targetId,created_by:user.id});
+  if (error) notice(error.message,true); else { notice("Challenge sent to the opposing captain."); await loadChallenges(); }
+}
+async function respond(id,accept) {
+  const { error } = await db.rpc("respond_to_challenge",{p_challenge_id:id,p_accept:accept});
+  if (error) notice(error.message,true); else { notice(accept?"Challenge accepted. Match created.":"Challenge declined."); await refreshSession(); }
+}
+async function submitResult(id,a,b) {
+  const winner = prompt("Enter 1 for the first team or 2 for the second team to select the winner.");
+  if (!["1","2"].includes(winner)) return;
+  const file = $("evidenceFile").files[0]; if (!file) return notice("Choose the match screenshot in the evidence upload field first.",true);
+  const path = `${user.id}/${id}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,"_")}`;
+  const up = await db.storage.from("match-evidence").upload(path,file,{contentType:file.type,upsert:false});
+  if (up.error) return notice(up.error.message,true);
+  const { error } = await db.rpc("submit_match_result",{p_match_id:id,p_winner_team_id:winner==="1"?a:b,p_evidence_path:path});
+  if (error) notice(error.message,true); else { notice("Result submitted for the other captain to confirm."); await loadMatches(); }
+}
+async function confirmResult(id) {
+  const { error } = await db.rpc("confirm_match_result",{p_match_id:id});
+  if (error) notice(error.message,true); else { notice("Confirmation recorded. Ladder updates when both captains confirm."); await refreshSession(); }
+}
+$("signupForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.auth.signUp({email:$("email").value,password:$("password").value}); if(error) notice(error.message,true); else notice("Registration started. Check your email if confirmation is enabled.");};
+$("loginForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.auth.signInWithPassword({email:$("email").value,password:$("password").value}); if(error) notice(error.message,true); else {notice("Signed in."); await refreshSession();}};
+$("logoutBtn").onclick=async()=>{await db.auth.signOut(); await refreshSession();};
+$("profileForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("profiles").upsert({id:user.id,gamertag:$("gamertag").value.trim(),activision_id:$("activisionId").value.trim(),platform:$("platform").value,username:$("username").value.trim()||null}); if(error) notice(error.message,true); else {notice("Player profile saved."); await refreshSession();}};
+$("teamForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("teams").insert({name:$("teamName").value.trim(),tag:$("teamTag").value.trim(),captain_id:user.id}); if(error) notice(error.message,true); else {notice("Team request sent for admin approval."); $("teamForm").reset(); await refreshSession();}};
+$("adminRefresh").onclick=loadAdmin;
+async function loadAdmin() {
+  if(!isAdmin) return;
+  const {data,error}=await db.from("teams").select("*").order("created_at",{ascending:false});
+  if(error) return notice(error.message,true);
+  $("adminTeams").innerHTML=(data||[]).map(t=>`<article class="item"><b>${esc(t.name)} · ${esc(t.status)}</b><div class="admin-controls"><input type="number" min="1" placeholder="Position" id="pos-${t.id}" value="${t.ladder_position||""}"><button data-approve="${t.id}">Approve / save</button><button class="ghost" data-reject="${t.id}">Reject</button></div></article>`).join("");
+  document.querySelectorAll("[data-approve]").forEach(b=>b.onclick=async()=>{const pos=Number($("pos-"+b.dataset.approve).value);const {error}=await db.from("teams").update({status:"approved",ladder_position:pos}).eq("id",b.dataset.approve);if(error)notice(error.message,true);else{notice("Team approved and ladder position saved.");await refreshSession();}});
+  document.querySelectorAll("[data-reject]").forEach(b=>b.onclick=async()=>{const {error}=await db.from("teams").update({status:"rejected"}).eq("id",b.dataset.reject);if(error)notice(error.message,true);else{notice("Team rejected.");await refreshSession();}});
+}
+document.querySelectorAll("[data-panel]").forEach(b=>b.onclick=()=>{show(b.dataset.panel);if(b.dataset.panel==="adminPanel")loadAdmin();});
+db.auth.onAuthStateChange(()=>setTimeout(refreshSession,0));
+$("adminNav").hidden=true;
+show("ladderPanel");
+refreshSession();
