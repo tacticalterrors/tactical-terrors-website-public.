@@ -291,16 +291,83 @@ $("teamRegionForm").onsubmit=async e=>{e.preventDefault();if(!myTeam||myTeam.cap
 $("addPlayerForm").onsubmit=async e=>{e.preventDefault(); const gamertag=$("playerGamertag").value.trim(); const {error}=await db.rpc("add_team_member",{p_gamertag:gamertag}); if(error) notice(error.message,true); else {$("addPlayerForm").reset();notice("Player added to your squad.");await loadMyTeam();await loadTeams();}};
 $("adminRefresh").onclick=loadAdmin;
 async function loadAdmin() {
-  if(!isAdmin) return;
-  const {data,error}=await db.from("teams").select("*").order("created_at",{ascending:false});
-  if(error) return notice(error.message,true);
-  $("adminTeams").innerHTML=(data||[]).map(t=>`<article class="item"><b>${esc(t.name)} · ${esc(t.status)}</b><div class="admin-controls"><select id="league-${t.id}" aria-label="League for ${esc(t.name)}"><option value="">Choose league</option><option value="EU" ${t.region==="EU"?"selected":""}>EU — UK &amp; Europe</option><option value="NA" ${t.region==="NA"?"selected":""}>North America</option></select><input type="number" min="1" placeholder="Position in league" id="pos-${t.id}" value="${t.ladder_position||""}"><button data-approve="${t.id}">Approve / save</button><button class="ghost" data-reject="${t.id}">Reject</button></div></article>`).join("");
-  document.querySelectorAll("[data-approve]").forEach(b=>b.onclick=async()=>{const region=$("league-"+b.dataset.approve).value;const pos=Number($("pos-"+b.dataset.approve).value);if(!["EU","NA"].includes(region))return notice("Choose the EU or North American league first.",true);if(!Number.isInteger(pos)||pos<1)return notice("Enter a valid position within that league.",true);const {error}=await db.from("teams").update({region,status:"approved",ladder_position:pos}).eq("id",b.dataset.approve);if(error)notice(error.message,true);else{notice("Team approved in its selected league and position saved.");await refreshSession();}});
-  document.querySelectorAll("[data-reject]").forEach(b=>b.onclick=async()=>{const {error}=await db.from("teams").update({status:"rejected"}).eq("id",b.dataset.reject);if(error)notice(error.message,true);else{notice("Team rejected.");await refreshSession();}});
-  const {data: disputes, error: disputeError}=await db.from("disputes").select("id,reason,status,admin_notes,matches(challenges(challenger:teams!challenges_challenger_team_id_fkey(name),challenged:teams!challenges_challenged_team_id_fkey(name)))").order("created_at",{ascending:false});
-  if(disputeError) notice(disputeError.message,true);
-  $("adminDisputes").innerHTML=(disputes||[]).map(d=>{const c=d.matches?.challenges||{};return "<article class=\"item\"><b>"+esc(c.challenger?.name||"Team")+" vs "+esc(c.challenged?.name||"Team")+" · "+esc(d.status)+"</b><p>"+esc(d.reason)+"</p>"+(d.admin_notes?"<p class=\"muted\">Admin note: "+esc(d.admin_notes)+"</p>":"")+(d.status==="open"?"<button data-resolve=\""+d.id+"\">Resolve dispute</button>":"")+"</article>";}).join("") || "<p class=\"muted\">No disputes raised.</p>";
-  document.querySelectorAll("[data-resolve]").forEach(b=>b.onclick=async()=>{const notes=prompt("Enter the admin decision / notes:");if(notes===null)return;const {error}=await db.from("disputes").update({status:"resolved",admin_notes:notes,resolved_at:new Date().toISOString()}).eq("id",b.dataset.resolve);if(error)notice(error.message,true);else{notice("Dispute marked as resolved.");await loadAdmin();}});
+ if(!isAdmin)return;
+ const [{data:teams,error},{data:profiles, error:profileError}]=await Promise.all([
+  db.from("teams").select("*,team_members(user_id,role,profiles(gamertag,platform))").order("created_at",{ascending:false}),
+  db.from("profiles").select("id,gamertag,platform").order("gamertag")
+ ]);
+ if(error)return notice(error.message,true); if(profileError)return notice(profileError.message,true);
+ $("adminTeams").innerHTML=(teams||[]).map(t=>{
+  const members=t.team_members||[];
+  const roster=members.slice().sort((a,b)=>Number(b.user_id===t.captain_id)-Number(a.user_id===t.captain_id)).map(m=>`<div class="admin-roster-row"><span>${esc(m.profiles?.gamertag||"Player")} · ${esc(m.profiles?.platform||"")}${m.user_id===t.captain_id?" (Captain)":""}</span><button type="button" class="small ghost" data-admin-remove="${t.id}" data-user-id="${m.user_id}" ${m.user_id===t.captain_id?"disabled title=\"Change captain first\"":""}>Remove</button></div>`).join("")||'<p class="muted">No roster members yet.</p>';
+  const available=profiles.filter(p=>!members.some(m=>m.user_id===p.id));
+  return `<article class="item admin-team-editor"><div class="team-head"><b>${esc(t.name)} · ${esc(t.status)}</b><span>${esc(t.tag||"")}</span></div>
+  <div class="admin-controls">
+   <label>Team name<input id="admin-name-${t.id}" value="${esc(t.name)}"></label>
+   <label>Clan tag<input id="admin-tag-${t.id}" value="${esc(t.tag||"")}"></label>
+   <label>Region<select id="league-${t.id}"><option value="EU" ${t.region==="EU"?"selected":""}>🇪🇺 EU — UK &amp; Europe</option><option value="NA" ${t.region==="NA"?"selected":""}>🇺🇸 🇨🇦 North America</option></select></label>
+   <label>Status<select id="admin-status-${t.id}"><option value="pending" ${t.status==="pending"?"selected":""}>Pending</option><option value="approved" ${t.status==="approved"?"selected":""}>Approved</option><option value="rejected" ${t.status==="rejected"?"selected":""}>Rejected</option></select></label>
+   <label>Ladder position<input type="number" min="1" id="pos-${t.id}" value="${t.ladder_position||""}" placeholder="Position"></label>
+   <label>Team captain<select id="admin-captain-${t.id}">${profiles.map(p=>`<option value="${p.id}" ${p.id===t.captain_id?"selected":""}>${esc(p.gamertag||"Player")} · ${esc(p.platform||"")}</option>`).join("")}</select></label>
+  </div>
+  <button type="button" data-admin-save="${t.id}">Save team changes</button>
+  <div class="admin-logo-row"><label>Change team logo <input type="file" id="admin-logo-${t.id}" accept="image/png,image/jpeg,image/webp"></label><button type="button" class="ghost" data-admin-logo="${t.id}">Upload logo</button></div>
+  <h4>Team roster (${members.length}/8)</h4><div class="admin-roster">${roster}</div>
+  <div class="admin-add-row"><select id="admin-add-${t.id}" ${members.length>=8||!available.length?"disabled":""}><option value="">Choose player to add</option>${available.map(p=>`<option value="${p.id}">${esc(p.gamertag||"Player")} · ${esc(p.platform||"")}</option>`).join("")}</select><button type="button" class="ghost" data-admin-add="${t.id}" ${members.length>=8||!available.length?"disabled":""}>Add player</button></div></article>`;
+ }).join("")||'<p class="muted">No registered teams.</p>';
+ document.querySelectorAll("[data-admin-save]").forEach(b=>b.onclick=async()=>{
+  const id=b.dataset.adminSave, captainId=$("admin-captain-"+id).value, region=$("league-"+id).value, status=$("admin-status-"+id).value, pv=$("pos-"+id).value.trim(), pos=pv?Number(pv):null, team=teams.find(t=>t.id===id);
+  if(!captainId)return notice("Choose a captain.",true);
+  if(status==="approved"&&(!["EU","NA"].includes(region)||!Number.isInteger(pos)||pos<1))return notice("Approved teams need a league and valid ladder position.",true);
+  if(pv&&(!Number.isInteger(pos)||pos<1))return notice("Enter a valid position or leave it blank.",true);
+  const {error:e}=await db.from("teams").update({name:$("admin-name-"+id).value.trim(),tag:$("admin-tag-"+id).value.trim(),region,status,ladder_position:pos,captain_id:captainId}).eq("id",id);
+  if(e)return notice(e.message,true);
+  if(captainId!==team.captain_id){
+   const members=team.team_members||[];
+   if(!members.some(m=>m.user_id===captainId)){
+    if(members.length>=8)return notice("Roster full. Remove a player before assigning a new captain.",true);
+    const {error:addErr}=await db.from("team_members").insert({team_id:id,user_id:captainId,role:"captain"});
+    if(addErr)return notice("Team saved, captain roster update failed: "+addErr.message,true);
+   }else{
+    const {error:roleErr}=await db.from("team_members").update({role:"captain"}).eq("team_id",id).eq("user_id",captainId);
+    if(roleErr)return notice(roleErr.message,true);
+   }
+   if(members.some(m=>m.user_id===team.captain_id)){
+    const {error:oldErr}=await db.from("team_members").update({role:"player"}).eq("team_id",id).eq("user_id",team.captain_id);
+    if(oldErr)return notice(oldErr.message,true);
+   }
+  }
+  notice("Team details saved.");await refreshSession();await loadAdmin();
+ });
+ document.querySelectorAll("[data-admin-add]").forEach(b=>b.onclick=async()=>{
+  const id=b.dataset.adminAdd,uid=$("admin-add-"+id).value,team=teams.find(t=>t.id===id);
+  if(!uid)return notice("Choose a player to add.",true);
+  if((team?.team_members||[]).length>=8)return notice("Teams can have a maximum of eight players.",true);
+  const {error}=await db.from("team_members").insert({team_id:id,user_id:uid,role:"player"});
+  if(error)notice(error.message,true);else{notice("Player added.");await loadAdmin();await refreshSession();}
+ });
+ document.querySelectorAll("[data-admin-remove]").forEach(b=>b.onclick=async()=>{
+  if(!confirm("Remove this player from the team?"))return;
+  const {error}=await db.from("team_members").delete().eq("team_id",b.dataset.adminRemove).eq("user_id",b.dataset.userId);
+  if(error)notice(error.message,true);else{notice("Player removed.");await loadAdmin();await refreshSession();}
+ });
+ document.querySelectorAll("[data-admin-logo]").forEach(b=>b.onclick=async()=>{
+  const id=b.dataset.adminLogo,file=$("admin-logo-"+id).files?.[0];
+  if(!file)return notice("Choose a logo first.",true);
+  if(file.size>2*1024*1024)return notice("Logo must be 2 MB or smaller.",true);
+  if(!["image/png","image/jpeg","image/webp"].includes(file.type))return notice("Use PNG, JPEG or WEBP.",true);
+  const ext=file.type==="image/png"?"png":file.type==="image/webp"?"webp":"jpg",path=user.id+"/admin-"+id+"-"+Date.now()+"."+ext;
+  const {error:upErr}=await db.storage.from("team-logos").upload(path,file,{contentType:file.type,upsert:false});
+  if(upErr)return notice(upErr.message,true);
+  const {data:pub}=db.storage.from("team-logos").getPublicUrl(path);
+  const {error:saveErr}=await db.from("teams").update({logo_url:pub.publicUrl}).eq("id",id);
+  if(saveErr){await db.storage.from("team-logos").remove([path]);return notice(saveErr.message,true);}
+  notice("Team logo updated.");await loadAdmin();await refreshSession();
+ });
+ const {data:disputes,error:de}=await db.from("disputes").select("id,reason,status,admin_notes,matches(challenges(challenger:teams!challenges_challenger_team_id_fkey(name),challenged:teams!challenges_challenged_team_id_fkey(name)))").order("created_at",{ascending:false});
+ if(de)notice(de.message,true);
+ $("adminDisputes").innerHTML=(disputes||[]).map(d=>{const c=d.matches?.challenges||{};return "<article class=\"item\"><b>"+esc(c.challenger?.name||"Team")+" vs "+esc(c.challenged?.name||"Team")+" · "+esc(d.status)+"</b><p>"+esc(d.reason)+"</p>"+(d.admin_notes?"<p class=\"muted\">Admin note: "+esc(d.admin_notes)+"</p>":"")+(d.status==="open"?"<button data-resolve=\""+d.id+"\">Resolve dispute</button>":"")+"</article>";}).join("")||'<p class="muted">No disputes raised.</p>';
+ document.querySelectorAll("[data-resolve]").forEach(b=>b.onclick=async()=>{const notes=prompt("Enter the admin decision / notes:");if(notes===null)return;const {error}=await db.from("disputes").update({status:"resolved",admin_notes:notes,resolved_at:new Date().toISOString()}).eq("id",b.dataset.resolve);if(error)notice(error.message,true);else{notice("Dispute marked as resolved.");await loadAdmin();}});
 }
 $("ladderEuBtn").onclick=()=>{activeLeague="EU";$("ladderEuBtn").classList.remove("ghost");$("ladderNaBtn").classList.add("ghost");loadLadder();};
 $("ladderNaBtn").onclick=()=>{activeLeague="NA";$("ladderNaBtn").classList.remove("ghost");$("ladderEuBtn").classList.add("ghost");loadLadder();};
