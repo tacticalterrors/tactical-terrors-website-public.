@@ -54,9 +54,28 @@ async function loadMyTeam() {
   }
 }
 async function loadLadder() {
-  const { data, error } = await db.from("teams").select("id,name,tag,ladder_position,status,cooldown_until").eq("status","approved").not("ladder_position","is",null).order("ladder_position");
+  const { data, error } = await db.from("teams").select("id,name,tag,ladder_position,previous_ladder_position,status,cooldown_until").eq("status","approved").not("ladder_position","is",null).order("ladder_position");
   if (error) return;
-  $("ladderRows").innerHTML = (data||[]).map(t => `<tr><td>#${t.ladder_position}</td><td><strong>${esc(t.name)}</strong><small>${esc(t.tag)}</small></td><td>${t.cooldown_until && new Date(t.cooldown_until)>new Date() ? "24h cooldown" : "Ready"}</td><td><button class="small" data-challenge="${t.id}">Challenge</button></td></tr>`).join("") || '<tr><td colspan="4">No approved teams on the ladder yet.</td></tr>';
+  const { data: matches, error: matchError } = await db.from("matches").select("winner_team_id,challenges(challenger_team_id,challenged_team_id)").eq("status","confirmed");
+  if (matchError) return notice("Could not load team records: "+matchError.message,true);
+  const records = {};
+  (data||[]).forEach(t=>records[t.id]={wins:0,losses:0});
+  (matches||[]).forEach(m=>{
+    const c=m.challenges||{};
+    [c.challenger_team_id,c.challenged_team_id].forEach(teamId=>{
+      if(!records[teamId]) records[teamId]={wins:0,losses:0};
+      if(m.winner_team_id===teamId) records[teamId].wins++;
+      else if(m.winner_team_id) records[teamId].losses++;
+    });
+  });
+  $("ladderRows").innerHTML = (data||[]).map(t => {
+    const r=records[t.id]||{wins:0,losses:0};
+    const previous=t.previous_ladder_position;
+    const movement=previous==null||previous===t.ladder_position?"—":previous>t.ladder_position?"↑ "+(previous-t.ladder_position):"↓ "+(t.ladder_position-previous);
+    const movementClass=movement.startsWith("↑")?"move-up":movement.startsWith("↓")?"move-down":"move-same";
+    const cooldown=t.cooldown_until && new Date(t.cooldown_until)>new Date() ? "24h cooldown" : "Ready";
+    return `<tr><td><strong>#${t.ladder_position}</strong></td><td><strong>${esc(t.name)}</strong><small>${esc(t.tag)}</small></td><td class="record-win">${r.wins}</td><td class="record-loss">${r.losses}</td><td class="${movementClass}">${movement}</td><td>${cooldown}</td><td><button class="small" data-challenge="${t.id}">Challenge</button></td></tr>`;
+  }).join("") || '<tr><td colspan="7">No approved teams on the ladder yet.</td></tr>';
   document.querySelectorAll("[data-challenge]").forEach(b => b.onclick = () => createChallenge(b.dataset.challenge));
 }
 async function loadTeams() {
