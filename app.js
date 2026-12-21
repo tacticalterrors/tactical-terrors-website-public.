@@ -60,10 +60,11 @@ async function loadMatches() {
   $("matchList").innerHTML = (data||[]).map(m => {
     const c=m.challenges||{}, mine = c.challenger?.captain_id===user.id || c.challenged?.captain_id===user.id;
     const otherConfirmed = c.challenger?.captain_id===user.id ? m.challenged_confirmed : m.challenger_confirmed;
-    return `<article class="item"><b>${esc(c.challenger?.name)} vs ${esc(c.challenged?.name)}</b><p class="muted">${esc(m.status.replaceAll("_"," "))}</p>${m.evidence_path ? '<span class="muted">Screenshot evidence submitted</span>' : ""}${mine && m.status==="awaiting_confirmation" && !otherConfirmed ? `<button data-confirm="${m.id}">Confirm result</button>` : ""}${mine && m.status==="awaiting_result" ? `<button data-result="${m.id}" data-a="${c.challenger?.id}" data-b="${c.challenged?.id}">Submit result</button>` : ""}</article>`;
+    return `<article class="item"><b>${esc(c.challenger?.name)} vs ${esc(c.challenged?.name)}</b><p class="muted">${esc(m.status.replaceAll("_"," "))}</p>${m.evidence_path ? '<span class="muted">Screenshot evidence submitted</span>' : ""}${mine && m.status==="awaiting_confirmation" && !otherConfirmed ? `<button data-confirm="${m.id}">Confirm result</button>` : ""}${mine && m.status==="awaiting_result" ? `<button data-result="${m.id}" data-a="${c.challenger?.id}" data-b="${c.challenged?.id}">Submit result</button>` : ""}${mine && m.status!=="confirmed" ? `<button class="ghost" data-dispute="${m.id}">Raise dispute</button>` : ""}</article>`;
   }).join("") || '<p class="muted">No matches yet.</p>';
   document.querySelectorAll("[data-confirm]").forEach(b=>b.onclick=()=>confirmResult(b.dataset.confirm));
   document.querySelectorAll("[data-result]").forEach(b=>b.onclick=()=>submitResult(b.dataset.result,b.dataset.a,b.dataset.b));
+  document.querySelectorAll("[data-dispute]").forEach(b=>b.onclick=()=>raiseDispute(b.dataset.dispute));
 }
 async function createChallenge(targetId) {
   if (!user || !myTeam) return notice("Sign in and join a team before challenging.",true);
@@ -85,6 +86,12 @@ async function submitResult(id,a,b) {
   const { error } = await db.rpc("submit_match_result",{p_match_id:id,p_winner_team_id:winner==="1"?a:b,p_evidence_path:path});
   if (error) notice(error.message,true); else { notice("Result submitted for the other captain to confirm."); await loadMatches(); }
 }
+async function raiseDispute(matchId) {
+  const reason = prompt("Briefly explain the match dispute:");
+  if (!reason || !reason.trim()) return;
+  const { error } = await db.from("disputes").insert({match_id:matchId,raised_by:user.id,reason:reason.trim()});
+  if (error) notice(error.message,true); else notice("Dispute sent to the TTR admin team.");
+}
 async function confirmResult(id) {
   const { error } = await db.rpc("confirm_match_result",{p_match_id:id});
   if (error) notice(error.message,true); else { notice("Confirmation recorded. Ladder updates when both captains confirm."); await refreshSession(); }
@@ -101,6 +108,10 @@ async function loadAdmin() {
   $("adminTeams").innerHTML=(data||[]).map(t=>`<article class="item"><b>${esc(t.name)} · ${esc(t.status)}</b><div class="admin-controls"><input type="number" min="1" placeholder="Position" id="pos-${t.id}" value="${t.ladder_position||""}"><button data-approve="${t.id}">Approve / save</button><button class="ghost" data-reject="${t.id}">Reject</button></div></article>`).join("");
   document.querySelectorAll("[data-approve]").forEach(b=>b.onclick=async()=>{const pos=Number($("pos-"+b.dataset.approve).value);const {error}=await db.from("teams").update({status:"approved",ladder_position:pos}).eq("id",b.dataset.approve);if(error)notice(error.message,true);else{notice("Team approved and ladder position saved.");await refreshSession();}});
   document.querySelectorAll("[data-reject]").forEach(b=>b.onclick=async()=>{const {error}=await db.from("teams").update({status:"rejected"}).eq("id",b.dataset.reject);if(error)notice(error.message,true);else{notice("Team rejected.");await refreshSession();}});
+  const {data: disputes, error: disputeError}=await db.from("disputes").select("id,reason,status,admin_notes,matches(challenges(challenger:teams!challenges_challenger_team_id_fkey(name),challenged:teams!challenges_challenged_team_id_fkey(name)))").order("created_at",{ascending:false});
+  if(disputeError) notice(disputeError.message,true);
+  $("adminDisputes").innerHTML=(disputes||[]).map(d=>{const c=d.matches?.challenges||{};return "<article class=\"item\"><b>"+esc(c.challenger?.name||"Team")+" vs "+esc(c.challenged?.name||"Team")+" · "+esc(d.status)+"</b><p>"+esc(d.reason)+"</p>"+(d.admin_notes?"<p class=\"muted\">Admin note: "+esc(d.admin_notes)+"</p>":"")+(d.status==="open"?"<button data-resolve=\""+d.id+"\">Resolve dispute</button>":"")+"</article>";}).join("") || "<p class=\"muted\">No disputes raised.</p>";
+  document.querySelectorAll("[data-resolve]").forEach(b=>b.onclick=async()=>{const notes=prompt("Enter the admin decision / notes:");if(notes===null)return;const {error}=await db.from("disputes").update({status:"resolved",admin_notes:notes,resolved_at:new Date().toISOString()}).eq("id",b.dataset.resolve);if(error)notice(error.message,true);else{notice("Dispute marked as resolved.");await loadAdmin();}});
 }
 document.querySelectorAll("[data-panel]").forEach(b=>b.onclick=()=>{show(b.dataset.panel);if(b.dataset.panel==="adminPanel")loadAdmin();});
 db.auth.onAuthStateChange(()=>setTimeout(refreshSession,0));
