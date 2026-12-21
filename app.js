@@ -36,11 +36,13 @@ async function loadMyTeam() {
     const { data } = await db.from("teams").select("*,team_members(user_id,role,profiles(gamertag,platform))").eq("id",teamId).maybeSingle();
     myTeam = data || null;
   } else myTeam = null;
-  $("myTeamLabel").textContent = myTeam ? myTeam.name + " · " + (myTeam.status || "") : "Not in a team";
+  $("myTeamLabel").textContent = myTeam ? myTeam.name + " · " + (myTeam.region || "Region not set") + " · " + (myTeam.status || "") : "Not in a team";
   $("teamForm").hidden = !!myTeam;
   $("teamRosterArea").hidden = !myTeam;
   if (myTeam) {
     const captain = myTeam.captain_id === user.id;
+    $("teamRegionForm").hidden = !captain;
+    $("editTeamRegion").value = myTeam.region || "UK";
     $("teamRoster").innerHTML = (myTeam.team_members||[]).map(m => {
       const profile=m.profiles||{};
       return `<span>${esc(profile.gamertag||"Player")} <i>${esc(profile.platform||"")}</i> · ${esc(m.role)} ${captain && m.role==="player" ? `<button class="small ghost" data-remove-player="${m.user_id}">Remove</button>` : ""}</span>`;
@@ -54,7 +56,7 @@ async function loadMyTeam() {
   }
 }
 async function loadLadder() {
-  const { data, error } = await db.from("teams").select("id,name,tag,ladder_position,previous_ladder_position,status,cooldown_until").eq("status","approved").not("ladder_position","is",null).order("ladder_position");
+  const { data, error } = await db.from("teams").select("id,name,tag,region,ladder_position,previous_ladder_position,status,cooldown_until").eq("status","approved").not("ladder_position","is",null).order("ladder_position");
   if (error) return;
   const { data: matches, error: matchError } = await db.from("matches").select("winner_team_id,challenges(challenger_team_id,challenged_team_id)").eq("status","confirmed");
   if (matchError) return notice("Could not load team records: "+matchError.message,true);
@@ -80,13 +82,13 @@ async function loadLadder() {
     const placesAbove=isCaptain ? myTeam.ladder_position-t.ladder_position : 0;
     const eligible=isCaptain && !ownCooling && !cooling && t.id!==myTeam.id && placesAbove>=1 && placesAbove<=3;
     const challengeCell=eligible ? `<button class="small" data-challenge="${t.id}">Challenge</button>` : "";
-    return `<tr><td><strong>#${t.ladder_position}</strong></td><td><strong>${esc(t.name)}</strong><small>${esc(t.tag)}</small></td><td class="record-win">${r.wins}</td><td class="record-loss">${r.losses}</td><td class="${movementClass}">${movement}</td><td>${cooldown}</td><td>${challengeCell}</td></tr>`;
+    return `<tr><td><strong>#${t.ladder_position}</strong></td><td><strong>${esc(t.name)}</strong><small>${esc(t.tag)} · ${esc(t.region||"Region not set")}</small></td><td class="record-win">${r.wins}</td><td class="record-loss">${r.losses}</td><td class="${movementClass}">${movement}</td><td>${cooldown}</td><td>${challengeCell}</td></tr>`;
   }).join("") || '<tr><td colspan="7">No approved teams on the ladder yet.</td></tr>';
   document.querySelectorAll("[data-challenge]").forEach(b => b.onclick = () => createChallenge(b.dataset.challenge));
 }
 async function loadTeams() {
-  const { data } = await db.from("teams").select("id,name,tag,status,ladder_position,captain_id,team_members(profiles(gamertag,platform))").order("created_at",{ascending:false});
-  $("teamCards").innerHTML = (data||[]).map(t => `<article class="team-card"><div class="team-head"><b>${esc(t.name)}</b><span class="pill">${esc(t.status)}</span></div><p class="muted">${esc(t.tag)} · ${t.ladder_position ? "#"+t.ladder_position : "Awaiting position"}</p><div class="roster">${(t.team_members||[]).map(m=>`<span>${esc(m.profiles?.gamertag||"Player")} <i>${esc(m.profiles?.platform||"")}</i></span>`).join("")}</div></article>`).join("") || '<p class="muted">No teams registered yet.</p>';
+  const { data } = await db.from("teams").select("id,name,tag,region,status,ladder_position,captain_id,team_members(profiles(gamertag,platform))").order("created_at",{ascending:false});
+  $("teamCards").innerHTML = (data||[]).map(t => `<article class="team-card"><div class="team-head"><b>${esc(t.name)}</b><span class="pill">${esc(t.status)}</span></div><p class="muted">${esc(t.tag)} · ${esc(t.region||"Region not set")} · ${t.ladder_position ? "#"+t.ladder_position : "Awaiting position"}</p><div class="roster">${(t.team_members||[]).map(m=>`<span>${esc(m.profiles?.gamertag||"Player")} <i>${esc(m.profiles?.platform||"")}</i></span>`).join("")}</div></article>`).join("") || '<p class="muted">No teams registered yet.</p>';
 }
 async function loadChallenges() {
   if (!user) { $("challengeList").innerHTML = '<p class="muted">Sign in to view your challenges.</p>'; return; }
@@ -147,7 +149,8 @@ $("profileEditForm").onsubmit=async e=>{e.preventDefault();const {error}=await d
 $("changePasswordForm").onsubmit=async e=>{e.preventDefault();const password=$("newPassword").value;if(password!==$("confirmPassword").value)return notice("The passwords do not match.",true);const {error}=await db.auth.updateUser({password});if(error)notice(error.message,true);else{$("changePasswordForm").reset();notice("Your password has been changed.");}};
 $("passwordRecoveryForm").onsubmit=async e=>{e.preventDefault();const password=$("recoveryPassword").value;if(password!==$("recoveryPasswordConfirm").value)return notice("The passwords do not match.",true);const {error}=await db.auth.updateUser({password});if(error)notice(error.message,true);else{$("passwordRecoveryForm").reset();show("profilePanel");notice("Your password has been reset successfully.");}};
 $("profileForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("profiles").upsert({id:user.id,gamertag:$("gamertag").value.trim(),activision_id:$("activisionId").value.trim(),platform:$("platform").value,username:$("username").value.trim()||null}); if(error) notice(error.message,true); else {notice("Player profile saved."); await refreshSession();}};
-$("teamForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("teams").insert({name:$("teamName").value.trim(),tag:$("teamTag").value.trim(),captain_id:user.id}); if(error) notice(error.message,true); else {notice("Team request sent for admin approval."); $("teamForm").reset(); await refreshSession();}};
+$("teamForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("teams").insert({name:$("teamName").value.trim(),tag:$("teamTag").value.trim(),region:$("teamRegion").value,captain_id:user.id}); if(error) notice(error.message,true); else {notice("Team request sent for admin approval."); $("teamForm").reset(); await refreshSession();}};
+$("teamRegionForm").onsubmit=async e=>{e.preventDefault();if(!myTeam||myTeam.captain_id!==user.id)return;const {error}=await db.from("teams").update({region:$("editTeamRegion").value}).eq("id",myTeam.id);if(error)notice(error.message,true);else{notice("Team region updated.");await refreshSession();}};
 $("addPlayerForm").onsubmit=async e=>{e.preventDefault(); const gamertag=$("playerGamertag").value.trim(); const {error}=await db.rpc("add_team_member",{p_gamertag:gamertag}); if(error) notice(error.message,true); else {$("addPlayerForm").reset();notice("Player added to your squad.");await loadMyTeam();await loadTeams();}};
 $("adminRefresh").onclick=loadAdmin;
 async function loadAdmin() {
