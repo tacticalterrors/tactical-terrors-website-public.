@@ -26,13 +26,32 @@ async function refreshSession() {
   await Promise.all([loadLadder(),loadTeams(),loadChallenges(),loadMatches()]);
 }
 async function loadMyTeam() {
-  const { data } = await db.from("teams").select("*,team_members(user_id,role,profiles(gamertag,platform))").eq("captain_id",user.id).maybeSingle();
-  myTeam = data || null;
-  if (!myTeam) {
-    const { data: member } = await db.from("team_members").select("team_id,teams(*)").eq("user_id",user.id).maybeSingle();
-    myTeam = member?.teams || null;
+  const { data: captainTeam } = await db.from("teams").select("id").eq("captain_id",user.id).maybeSingle();
+  let teamId = captainTeam?.id || null;
+  if (!teamId) {
+    const { data: member } = await db.from("team_members").select("team_id").eq("user_id",user.id).maybeSingle();
+    teamId = member?.team_id || null;
   }
+  if (teamId) {
+    const { data } = await db.from("teams").select("*,team_members(user_id,role,profiles(gamertag,platform))").eq("id",teamId).maybeSingle();
+    myTeam = data || null;
+  } else myTeam = null;
   $("myTeamLabel").textContent = myTeam ? myTeam.name + " · " + (myTeam.status || "") : "Not in a team";
+  $("teamForm").hidden = !!myTeam;
+  $("teamRosterArea").hidden = !myTeam;
+  if (myTeam) {
+    const captain = myTeam.captain_id === user.id;
+    $("teamRoster").innerHTML = (myTeam.team_members||[]).map(m => {
+      const profile=m.profiles||{};
+      return `<span>${esc(profile.gamertag||"Player")} <i>${esc(profile.platform||"")}</i> · ${esc(m.role)} ${captain && m.role==="player" ? `<button class="small ghost" data-remove-player="${m.user_id}">Remove</button>` : ""}</span>`;
+    }).join("") || '<span>Captain roster entry is being prepared.</span>';
+    $("addPlayerForm").hidden = !captain || (myTeam.team_members||[]).length>=4;
+    document.querySelectorAll("[data-remove-player]").forEach(b=>b.onclick=async()=>{
+      if(!confirm("Remove this player from your team?")) return;
+      const {error}=await db.rpc("remove_team_member",{p_user_id:b.dataset.removePlayer});
+      if(error) notice(error.message,true); else {notice("Player removed from your squad."); await loadMyTeam(); await loadTeams();}
+    });
+  }
 }
 async function loadLadder() {
   const { data, error } = await db.from("teams").select("id,name,tag,ladder_position,status,cooldown_until").eq("status","approved").not("ladder_position","is",null).order("ladder_position");
@@ -100,6 +119,7 @@ $("signupForm").onsubmit=async e=>{e.preventDefault(); const credentials={email:
 $("logoutBtn").onclick=async()=>{await db.auth.signOut(); await refreshSession();};
 $("profileForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("profiles").upsert({id:user.id,gamertag:$("gamertag").value.trim(),activision_id:$("activisionId").value.trim(),platform:$("platform").value,username:$("username").value.trim()||null}); if(error) notice(error.message,true); else {notice("Player profile saved."); await refreshSession();}};
 $("teamForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("teams").insert({name:$("teamName").value.trim(),tag:$("teamTag").value.trim(),captain_id:user.id}); if(error) notice(error.message,true); else {notice("Team request sent for admin approval."); $("teamForm").reset(); await refreshSession();}};
+$("addPlayerForm").onsubmit=async e=>{e.preventDefault(); const gamertag=$("playerGamertag").value.trim(); const {error}=await db.rpc("add_team_member",{p_gamertag:gamertag}); if(error) notice(error.message,true); else {$("addPlayerForm").reset();notice("Player added to your squad.");await loadMyTeam();await loadTeams();}};
 $("adminRefresh").onclick=loadAdmin;
 async function loadAdmin() {
   if(!isAdmin) return;
