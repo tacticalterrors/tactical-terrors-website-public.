@@ -45,7 +45,7 @@ async function loadMyTeam() {
       const profile=m.profiles||{};
       return `<span>${esc(profile.gamertag||"Player")} <i>${esc(profile.platform||"")}</i> · ${esc(m.role)} ${captain && m.role==="player" ? `<button class="small ghost" data-remove-player="${m.user_id}">Remove</button>` : ""}</span>`;
     }).join("") || '<span>Captain roster entry is being prepared.</span>';
-    $("addPlayerForm").hidden = !captain || (myTeam.team_members||[]).length>=4;
+    $("addPlayerForm").hidden = !captain || (myTeam.team_members||[]).length>=8;
     document.querySelectorAll("[data-remove-player]").forEach(b=>b.onclick=async()=>{
       if(!confirm("Remove this player from your team?")) return;
       const {error}=await db.rpc("remove_team_member",{p_user_id:b.dataset.removePlayer});
