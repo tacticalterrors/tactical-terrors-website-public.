@@ -44,6 +44,8 @@ async function loadMyTeam() {
   $("teamRosterArea").hidden = !myTeam;
   if (myTeam) {
     const captain = myTeam.captain_id === user.id;
+    $("teamRegionForm").hidden = !captain || !!myTeam.region;
+    $("editTeamRegion").value = myTeam.region || "";
     $("teamRoster").innerHTML = (myTeam.team_members||[]).map(m => {
       const profile=m.profiles||{};
       return `<span>${esc(profile.gamertag||"Player")} <i>${esc(profile.platform||"")}</i> · ${esc(m.role)} ${captain && m.role==="player" ? `<button class="small ghost" data-remove-player="${m.user_id}">Remove</button>` : ""}</span>`;
@@ -217,6 +219,7 @@ $("changePasswordForm").onsubmit=async e=>{e.preventDefault();const password=$("
 $("passwordRecoveryForm").onsubmit=async e=>{e.preventDefault();const password=$("recoveryPassword").value;if(password!==$("recoveryPasswordConfirm").value)return notice("The passwords do not match.",true);const {error}=await db.auth.updateUser({password});if(error)notice(error.message,true);else{$("passwordRecoveryForm").reset();show("profilePanel");notice("Your password has been reset successfully.");}};
 $("profileForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("profiles").upsert({id:user.id,gamertag:$("gamertag").value.trim(),activision_id:$("activisionId").value.trim(),platform:$("platform").value,username:$("username").value.trim()||null}); if(error) notice(error.message,true); else {notice("Player profile saved."); await refreshSession();}};
 $("teamForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("teams").insert({name:$("teamName").value.trim(),tag:$("teamTag").value.trim(),region:$("teamRegion").value,captain_id:user.id}); if(error) notice(error.message,true); else {notice("Team request sent for admin approval."); $("teamForm").reset(); await refreshSession(); show("teamsPanel");}};
+$("teamRegionForm").onsubmit=async e=>{e.preventDefault();if(!myTeam||myTeam.captain_id!==user.id||myTeam.region)return;const region=$("editTeamRegion").value;if(!["EU","NA"].includes(region))return notice("Choose the EU or North American league.",true);const {error}=await db.from("teams").update({region}).eq("id",myTeam.id);if(error)notice(error.message,true);else{notice("Your team has been assigned to the "+(region==="EU"?"EU":"North American")+" league.");await refreshSession();}};
 $("addPlayerForm").onsubmit=async e=>{e.preventDefault(); const gamertag=$("playerGamertag").value.trim(); const {error}=await db.rpc("add_team_member",{p_gamertag:gamertag}); if(error) notice(error.message,true); else {$("addPlayerForm").reset();notice("Player added to your squad.");await loadMyTeam();await loadTeams();}};
 $("adminRefresh").onclick=loadAdmin;
 async function loadAdmin() {
