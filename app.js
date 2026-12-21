@@ -89,9 +89,39 @@ async function loadLadder() {
   document.querySelectorAll("[data-challenge]").forEach(b => b.onclick = () => createChallenge(b.dataset.challenge));
 }
 async function loadTeams() {
-  const { data } = await db.from("teams").select("id,name,tag,region,status,ladder_position,captain_id,team_members(profiles(gamertag,platform))").order("created_at",{ascending:false});
-  $("teamCards").innerHTML = (data||[]).map(t => `<article class="team-card"><div class="team-head"><b>${esc(t.name)}</b><span class="pill">${esc(t.status)}</span></div><p class="muted">${esc(t.tag)} · ${esc(t.region||"Region not set")} · ${t.ladder_position ? "#"+t.ladder_position : "Awaiting position"}</p><div class="roster">${(t.team_members||[]).map(m=>`<span>${esc(m.profiles?.gamertag||"Player")} <i>${esc(m.profiles?.platform||"")}</i></span>`).join("")}</div></article>`).join("") || '<p class="muted">No teams registered yet.</p>';
+  const { data, error } = await db.from("teams").select("id,name,tag,region,status,ladder_position,captain_id,team_members(profiles(gamertag,platform))").order("created_at",{ascending:false});
+  if (error) { notice("Could not load teams: "+error.message,true); return; }
+  const { data: matches, error: matchError } = await db.from("matches").select("winner_team_id,challenges(challenger_team_id,challenged_team_id)").eq("status","confirmed");
+  if (matchError) { notice("Could not load team records: "+matchError.message,true); return; }
+  const records = {};
+  (data||[]).forEach(t => records[t.id] = {wins:0,losses:0});
+  (matches||[]).forEach(m => {
+    const c = m.challenges || {};
+    [c.challenger_team_id,c.challenged_team_id].forEach(teamId => {
+      if (!records[teamId]) records[teamId] = {wins:0,losses:0};
+      if (m.winner_team_id === teamId) records[teamId].wins++;
+      else if (m.winner_team_id) records[teamId].losses++;
+    });
+  });
+  const cards = $("teamCards");
+  cards.hidden = false;
+  $("teamDetail").hidden = true;
+  cards.innerHTML = (data||[]).map(t => {
+    const r = records[t.id] || {wins:0,losses:0};
+    const roster = (t.team_members||[]).map(m => `<span>${esc(m.profiles?.gamertag||"Player")} <i>${esc(m.profiles?.platform||"")}</i></span>`).join("");
+    return `<button type="button" class="team-card team-select" data-team-id="${t.id}" style="display:block;width:100%;text-align:left;color:inherit;cursor:pointer"><div class="team-head"><b>${esc(t.name)}</b><span class="pill">${esc(t.status)}</span></div><p class="muted">${esc(t.tag)} · ${esc(t.region||"Region not set")} · ${t.ladder_position ? "#"+t.ladder_position : "Awaiting position"}</p><div class="roster">${roster}</div><p class="muted">Record: <strong class="record-win">${r.wins} wins</strong> · <strong class="record-loss">${r.losses} losses</strong></p><small class="muted">Select to view team profile →</small></button>`;
+  }).join("") || '<p class="muted">No teams registered yet.</p>';
+  document.querySelectorAll("[data-team-id]").forEach(b => b.onclick = () => {
+    const t = (data||[]).find(team => team.id === b.dataset.teamId);
+    if (!t) return;
+    const r = records[t.id] || {wins:0,losses:0};
+    const roster = (t.team_members||[]).map(m => `<span>${esc(m.profiles?.gamertag||"Player")} <i>${esc(m.profiles?.platform||"")}</i></span>`).join("") || '<span>No roster members listed.</span>';
+    $("teamDetailContent").innerHTML = `<div class="team-head"><h2>${esc(t.name)}</h2><span class="pill">${esc(t.status)}</span></div><p class="muted">${esc(t.tag)} · ${esc(t.region||"Region not set")} · ${t.ladder_position ? "Ladder position #"+t.ladder_position : "Awaiting ladder position"}</p><div class="grid"><div class="hero-card"><strong>${r.wins}</strong><p>Wins</p></div><div class="hero-card"><strong>${r.losses}</strong><p>Losses</p></div></div><h3>Team roster</h3><div class="roster">${roster}</div>`;
+    cards.hidden = true;
+    $("teamDetail").hidden = false;
+  });
 }
+$("teamDetailBack").onclick = () => { $("teamDetail").hidden = true; $("teamCards").hidden = false; };
 async function loadChallenges() {
   if (!user) { $("challengeList").innerHTML = '<p class="muted">Sign in to view your challenges.</p>'; return; }
   const { data } = await db.from("challenges").select("*,challenger:teams!challenges_challenger_team_id_fkey(name,tag,ladder_position,captain_id),challenged:teams!challenges_challenged_team_id_fkey(name,tag,ladder_position,captain_id)").order("proposed_at",{ascending:false});
