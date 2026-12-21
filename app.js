@@ -292,6 +292,13 @@ $("addPlayerForm").onsubmit=async e=>{e.preventDefault(); const gamertag=$("play
 $("adminRefresh").onclick=loadAdmin;
 async function loadAdmin() {
  if(!isAdmin)return;
+ document.querySelectorAll("[data-admin-tab]").forEach(tab=>tab.onclick=()=>{
+  const selected=tab.dataset.adminTab;
+  document.querySelectorAll("[data-admin-tab]").forEach(b=>b.classList.toggle("active",b===tab));
+  $("adminTeamsTab").hidden=selected!=="teams";
+  $("adminDisputesTab").hidden=selected!=="disputes";
+ });
+
  const [{data:teams,error},{data:profiles, error:profileError}]=await Promise.all([
   db.from("teams").select("*,team_members(user_id,role,profiles(gamertag,platform))").order("created_at",{ascending:false}),
   db.from("profiles").select("id,gamertag,platform").order("gamertag")
