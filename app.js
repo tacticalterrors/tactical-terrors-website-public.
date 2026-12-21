@@ -15,7 +15,7 @@ function show(id) { document.querySelectorAll(".panel").forEach(p => p.hidden = 
 async function refreshSession() {
   const { data } = await db.auth.getSession(); user = data.session?.user ?? null;
   $("authArea").hidden = !!user; $("accountArea").hidden = !user;
-  $("accountLabel").textContent = user?.email || "";
+  $("accountLabel").textContent = user?.email || ""; $("logoutBtn").hidden = !user;
   if (user) {
     const { data: p } = await db.from("profiles").select("*").eq("id",user.id).maybeSingle();
     if (!p) $("profileSetup").hidden = false;
@@ -89,7 +89,7 @@ async function confirmResult(id) {
   const { error } = await db.rpc("confirm_match_result",{p_match_id:id});
   if (error) notice(error.message,true); else { notice("Confirmation recorded. Ladder updates when both captains confirm."); await refreshSession(); }
 }
-$("signupForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.auth.signUp({email:$("email").value,password:$("password").value}); if(error) notice(error.message,true); else notice("Registration started. Check your email if confirmation is enabled.");};
+$("signupForm").onsubmit=async e=>{e.preventDefault(); const credentials={email:$("email").value,password:$("password").value}; const result=e.submitter?.value==="login" ? await db.auth.signInWithPassword(credentials) : await db.auth.signUp(credentials); if(result.error) notice(result.error.message,true); else {notice(e.submitter?.value==="login"?"Signed in.":"Registration started. Check your email if confirmation is enabled."); await refreshSession();}};
 $("loginForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.auth.signInWithPassword({email:$("email").value,password:$("password").value}); if(error) notice(error.message,true); else {notice("Signed in."); await refreshSession();}};
 $("logoutBtn").onclick=async()=>{await db.auth.signOut(); await refreshSession();};
 $("profileForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("profiles").upsert({id:user.id,gamertag:$("gamertag").value.trim(),activision_id:$("activisionId").value.trim(),platform:$("platform").value,username:$("username").value.trim()||null}); if(error) notice(error.message,true); else {notice("Player profile saved."); await refreshSession();}};
