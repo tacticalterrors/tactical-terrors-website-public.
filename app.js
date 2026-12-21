@@ -16,7 +16,7 @@ function esc(v="") { return String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<"
 function show(id) { document.querySelectorAll(".panel").forEach(p => p.hidden = p.id !== id); $("accountArea").hidden = id !== "teamsPanel" || !user; $("profileSetup").hidden = id !== "profilePanel" || !!document.getElementById("editGamertag").value; if(id === "teamRegisterPanel"){const canRegister=!!user && hasPlayerProfile && !myTeam;$("teamForm").hidden=!canRegister;$("teamRegisterAccessNotice").hidden=canRegister;$("teamRegisterAccessNotice").textContent=!user?"You must sign in to your player account before you can register a team.":!hasPlayerProfile?"Please complete your player profile before registering a team.": "Your account is already linked to a team."; } document.querySelectorAll("[data-panel]").forEach(b => b.classList.toggle("active", b.dataset.panel === id)); }
 async function refreshSession() {
   const { data } = await db.auth.getSession(); user = data.session?.user ?? null;
-  hasPlayerProfile = false; $("accountArea").hidden = true; $("challengesNav").hidden = !user; $("matchesNav").hidden = !user;
+  hasPlayerProfile = false; $("accountArea").hidden = true; $("challengesNav").hidden = !user; $("matchesNav").hidden = !user; $("enterResultNav").hidden = !user;
   $("accountLabel").textContent = user?.email || ""; $("logoutBtn").hidden = !user;
   if (user) {
     const { data: p } = await db.from("profiles").select("*").eq("id",user.id).maybeSingle();
@@ -134,17 +134,37 @@ async function loadChallenges() {
   document.querySelectorAll("[data-decline]").forEach(b=>b.onclick=()=>respond(b.dataset.decline,false));
 }
 async function loadMatches() {
-  if (!user) { $("matchList").innerHTML = '<p class="muted">Sign in to view matches.</p>'; return; }
-  const { data } = await db.from("matches").select("*,challenges(selected_map,challenger:teams!challenges_challenger_team_id_fkey(id,name,captain_id),challenged:teams!challenges_challenged_team_id_fkey(id,name,captain_id))").order("created_at",{ascending:false});
-  $("matchList").innerHTML = (data||[]).map(m => {
-    const c=m.challenges||{}, mine = c.challenger?.captain_id===user.id || c.challenged?.captain_id===user.id;
+  if (!user) {
+    $("matchList").innerHTML = '<p class="muted">Sign in to view matches.</p>';
+    $("resultMatch").innerHTML = '<option value="">Sign in to enter a result</option>';
+    return;
+  }
+  const { data, error } = await db.from("matches").select("*,challenges(selected_map,challenger:teams!challenges_challenger_team_id_fkey(id,name,captain_id),challenged:teams!challenges_challenged_team_id_fkey(id,name,captain_id))").order("created_at",{ascending:false});
+  if (error) { notice("Could not load matches: "+error.message,true); return; }
+  const myMatches = (data||[]).filter(m => {
+    const c=m.challenges||{};
+    return c.challenger?.captain_id===user.id || c.challenged?.captain_id===user.id;
+  });
+  const pendingResults = myMatches.filter(m => m.status==="awaiting_result");
+  $("resultMatch").innerHTML = '<option value="">Choose a match awaiting a result</option>' + pendingResults.map(m => {
+    const c=m.challenges||{};
+    return `<option value="${m.id}" data-a="${c.challenger?.id||""}" data-b="${c.challenged?.id||""}" data-aname="${esc(c.challenger?.name||"Challenger")}" data-bname="${esc(c.challenged?.name||"Challenged")}">${esc(c.challenger?.name)} vs ${esc(c.challenged?.name)} · ${esc(c.selected_map||"Map not recorded")}</option>`;
+  }).join("");
+  $("resultWinner").innerHTML = '<option value="">Select the winning team</option>';
+  $("resultMatch").onchange = () => {
+    const option=$("resultMatch").selectedOptions[0];
+    if (!option || !option.value) { $("resultWinner").innerHTML='<option value="">Select the winning team</option>'; return; }
+    $("resultWinner").innerHTML = `<option value="">Select the winning team</option><option value="${option.dataset.a}">${option.dataset.aname}</option><option value="${option.dataset.b}">${option.dataset.bname}</option>`;
+  };
+  $("matchList").innerHTML = myMatches.map(m => {
+    const c=m.challenges||{};
     const otherConfirmed = c.challenger?.captain_id===user.id ? m.challenged_confirmed : m.challenger_confirmed;
-    return `<article class="item"><b>${esc(c.challenger?.name)} vs ${esc(c.challenged?.name)}</b><p class="muted">${esc(m.status.replaceAll("_"," "))} · Map: <strong>${esc(c.selected_map||"Not recorded")}</strong></p>${m.evidence_path ? '<span class="muted">Screenshot evidence submitted</span>' : ""}${mine && m.status==="awaiting_confirmation" && !otherConfirmed ? `<button data-confirm="${m.id}">Confirm result</button>` : ""}${mine && m.status==="awaiting_result" ? `<button data-result="${m.id}" data-a="${c.challenger?.id}" data-b="${c.challenged?.id}">Submit result</button>` : ""}${mine && m.status!=="confirmed" ? `<button class="ghost" data-dispute="${m.id}">Raise dispute</button>` : ""}</article>`;
+    return `<article class="item"><b>${esc(c.challenger?.name)} vs ${esc(c.challenged?.name)}</b><p class="muted">${esc(m.status.replaceAll("_"," "))} · Map: <strong>${esc(c.selected_map||"Not recorded")}</strong></p>${m.evidence_path ? '<span class="muted">Screenshot evidence submitted</span>' : ""}${m.status==="awaiting_result" ? '<span class="muted">Waiting for a captain to submit the result.</span>' : ""}${m.status==="awaiting_confirmation" && !otherConfirmed ? `<button data-confirm="${m.id}">Confirm result</button>` : ""}${m.status==="awaiting_confirmation" && otherConfirmed ? '<span class="muted">Your confirmation is recorded. Waiting for the other captain.</span>' : ""}${m.status!=="confirmed" ? `<button class="ghost" data-dispute="${m.id}">Raise dispute</button>` : '<span class="pill">Confirmed</span>'}</article>`;
   }).join("") || '<p class="muted">No matches yet.</p>';
   document.querySelectorAll("[data-confirm]").forEach(b=>b.onclick=()=>confirmResult(b.dataset.confirm));
-  document.querySelectorAll("[data-result]").forEach(b=>b.onclick=()=>submitResult(b.dataset.result,b.dataset.a,b.dataset.b));
   document.querySelectorAll("[data-dispute]").forEach(b=>b.onclick=()=>raiseDispute(b.dataset.dispute));
 }
+
 async function createChallenge(targetId) {
   if (!user || !myTeam) return notice("Sign in and join a team before challenging.",true);
   if (myTeam.id===targetId) return notice("You cannot challenge your own team.",true);
@@ -157,15 +177,13 @@ async function respond(id,accept) {
   const { error } = await db.rpc("respond_to_challenge",{p_challenge_id:id,p_accept:accept});
   if (error) notice(error.message,true); else { notice(accept?"Challenge accepted. Match created.":"Challenge declined."); await refreshSession(); }
 }
-async function submitResult(id,a,b) {
-  const winner = prompt("Enter 1 for the first team or 2 for the second team to select the winner.");
-  if (!["1","2"].includes(winner)) return;
-  const file = $("evidenceFile").files[0]; if (!file) return notice("Choose the match screenshot in the evidence upload field first.",true);
+async function submitResult(id,winner,file) {
   const path = `${user.id}/${id}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,"_")}`;
   const up = await db.storage.from("match-evidence").upload(path,file,{contentType:file.type,upsert:false});
   if (up.error) return notice(up.error.message,true);
-  const { error } = await db.rpc("submit_match_result",{p_match_id:id,p_winner_team_id:winner==="1"?a:b,p_evidence_path:path});
-  if (error) notice(error.message,true); else { notice("Result submitted for the other captain to confirm."); await loadMatches(); }
+  const { error } = await db.rpc("submit_match_result",{p_match_id:id,p_winner_team_id:winner,p_evidence_path:path});
+  if (error) notice(error.message,true);
+  else { notice("Result submitted for the other captain to confirm."); $("enterResultForm").reset(); await loadMatches(); show("matchesPanel"); }
 }
 async function raiseDispute(matchId) {
   const reason = prompt("Briefly explain the match dispute:");
@@ -177,6 +195,17 @@ async function confirmResult(id) {
   const { error } = await db.rpc("confirm_match_result",{p_match_id:id});
   if (error) notice(error.message,true); else { notice("Confirmation recorded. Ladder updates when both captains confirm."); await refreshSession(); }
 }
+
+$("enterResultForm").onsubmit=async e=>{
+  e.preventDefault();
+  const matchOption=$("resultMatch").selectedOptions[0];
+  const winner=$("resultWinner").value;
+  const file=$("evidenceFile").files[0];
+  if(!matchOption?.value) return notice("Choose a match first.",true);
+  if(!winner) return notice("Choose the winning team.",true);
+  if(!file) return notice("Upload the match screenshot evidence.",true);
+  await submitResult(matchOption.value,winner,file);
+};
 $("loginForm").onsubmit=async e=>{e.preventDefault();const credentials={email:$("email").value.trim(),password:$("password").value};const result=await db.auth.signInWithPassword(credentials);if(result.error)notice(result.error.message,true);else{notice("Signed in.");await refreshSession();show("ladderPanel");}};
 $("signupForm").onsubmit=async e=>{e.preventDefault();const credentials={email:$("signupEmail").value.trim(),password:$("signupPassword").value};const result=await db.auth.signUp(credentials);if(result.error)notice(result.error.message,true);else{notice("Registration started. Check your email if confirmation is enabled.");$("signupForm").reset();}};
 $("logoutBtn").onclick=async()=>{await db.auth.signOut(); await refreshSession();};
