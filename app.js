@@ -201,7 +201,22 @@ async function loadAdmin() {
   $("adminDisputes").innerHTML=(disputes||[]).map(d=>{const c=d.matches?.challenges||{};return "<article class=\"item\"><b>"+esc(c.challenger?.name||"Team")+" vs "+esc(c.challenged?.name||"Team")+" · "+esc(d.status)+"</b><p>"+esc(d.reason)+"</p>"+(d.admin_notes?"<p class=\"muted\">Admin note: "+esc(d.admin_notes)+"</p>":"")+(d.status==="open"?"<button data-resolve=\""+d.id+"\">Resolve dispute</button>":"")+"</article>";}).join("") || "<p class=\"muted\">No disputes raised.</p>";
   document.querySelectorAll("[data-resolve]").forEach(b=>b.onclick=async()=>{const notes=prompt("Enter the admin decision / notes:");if(notes===null)return;const {error}=await db.from("disputes").update({status:"resolved",admin_notes:notes,resolved_at:new Date().toISOString()}).eq("id",b.dataset.resolve);if(error)notice(error.message,true);else{notice("Dispute marked as resolved.");await loadAdmin();}});
 }
-document.querySelectorAll("[data-panel]").forEach(b=>b.onclick=()=>{show(b.dataset.panel);if(b.dataset.panel==="adminPanel")loadAdmin();});
+const menuToggle = $("menuToggle");
+const siteMenu = $("siteMenu");
+function closeSiteMenu() {
+  siteMenu.classList.remove("menu-open");
+  menuToggle.setAttribute("aria-expanded","false");
+  menuToggle.setAttribute("aria-label","Open navigation menu");
+}
+menuToggle.onclick = (event) => {
+  event.stopPropagation();
+  const open = siteMenu.classList.toggle("menu-open");
+  menuToggle.setAttribute("aria-expanded",String(open));
+  menuToggle.setAttribute("aria-label",open?"Close navigation menu":"Open navigation menu");
+};
+document.querySelectorAll("[data-panel]").forEach(b=>b.onclick=()=>{show(b.dataset.panel);closeSiteMenu();if(b.dataset.panel==="adminPanel")loadAdmin();});
+document.addEventListener("click",event=>{if(!siteMenu.contains(event.target)&&!menuToggle.contains(event.target))closeSiteMenu();});
+document.addEventListener("keydown",event=>{if(event.key==="Escape")closeSiteMenu();});
 db.auth.onAuthStateChange((event)=>{if(event==="PASSWORD_RECOVERY"){show("passwordRecoveryPanel");notice("Choose a new password for your account.");}setTimeout(refreshSession,0);});
 $("adminNav").hidden=true;
 show("landingPanel");
