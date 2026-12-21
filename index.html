@@ -82,13 +82,14 @@ footer{border-top:1px solid var(--line);padding:22px 0;color:var(--muted);font-s
   });
   document.addEventListener("submit",function(e){
     if(e.target&&e.target.id==="loginForm"){
+      e.preventDefault();
       var b=e.target.querySelector('button[type="submit"]');
       if(b){b.textContent="Checking sign-in…";b.disabled=true;}
       setTimeout(function(){
-        if(b&&b.disabled){
+        if(b&&b.textContent==="Checking sign-in…"){
           b.disabled=false;b.textContent="Sign in";
           var n=document.getElementById("notice");
-          if(n){n.hidden=false;n.className="notice error";n.textContent="The sign-in script did not respond. Please send TTR support a screenshot of this message.";}
+          if(n){n.hidden=false;n.className="notice error";n.textContent="The sign-in handler did not start. The page refresh has been prevented so we can diagnose it.";}
         }
       },2500);
     }
