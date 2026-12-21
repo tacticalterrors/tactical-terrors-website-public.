@@ -16,7 +16,7 @@ function esc(v="") { return String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<"
 function show(id) { document.querySelectorAll(".panel").forEach(p => p.hidden = p.id !== id); $("accountArea").hidden = id !== "teamsPanel" || !user; $("profileSetup").hidden = id !== "profilePanel" || !!document.getElementById("editGamertag").value; document.querySelectorAll("[data-panel]").forEach(b => b.classList.toggle("active", b.dataset.panel === id)); }
 async function refreshSession() {
   const { data } = await db.auth.getSession(); user = data.session?.user ?? null;
-  $("authArea").hidden = !!user; $("accountArea").hidden = true; $("signInNav").hidden = !!user;
+  $("authArea").hidden = !!user; $("accountArea").hidden = true; $("signInNav").hidden = !!user; $("challengesNav").hidden = !user; $("matchesNav").hidden = !user;
   $("accountLabel").textContent = user?.email || ""; $("logoutBtn").hidden = !user;
   if (user) {
     const { data: p } = await db.from("profiles").select("*").eq("id",user.id).maybeSingle();
