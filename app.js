@@ -20,11 +20,11 @@ async function refreshSession() {
   $("accountLabel").textContent = user?.email || ""; $("logoutBtn").hidden = !user;
   if (user) {
     const { data: p } = await db.from("profiles").select("*").eq("id",user.id).maybeSingle();
-    if (!p) $("profileSetup").hidden = false;
-    else { $("profileSetup").hidden = true; $("profileNav").hidden = false; $("editGamertag").value=p.gamertag||""; $("editActivisionId").value=p.activision_id||""; $("editPlatform").value=p.platform||"Xbox"; $("editUsername").value=p.username||""; await loadMyTeam(); }
+    if (!p) { $("profileSetup").hidden = false; $("teamRegisterNav").hidden = true; }
+    else { $("profileSetup").hidden = true; $("profileNav").hidden = false; $("editGamertag").value=p.gamertag||""; $("editActivisionId").value=p.activision_id||""; $("editPlatform").value=p.platform||"Xbox"; $("editUsername").value=p.username||""; await loadMyTeam(); $("teamRegisterNav").hidden = !!myTeam; }
     const { data: admin } = await db.rpc("current_user_is_admin");
     isAdmin = !!admin; $("adminNav").hidden = !isAdmin;
-  } else { isAdmin = false; myTeam = null; $("adminNav").hidden = true; $("profileNav").hidden = true; }
+  } else { isAdmin = false; myTeam = null; $("adminNav").hidden = true; $("profileNav").hidden = true; $("teamRegisterNav").hidden = true; }
   await Promise.all([loadLadder(),loadTeams(),loadChallenges(),loadMatches()]);
 }
 async function loadMyTeam() {
@@ -39,6 +39,7 @@ async function loadMyTeam() {
     myTeam = data || null;
   } else myTeam = null;
   $("myTeamLabel").textContent = myTeam ? myTeam.name + " · " + (myTeam.region || "Region not set") + " · " + (myTeam.status || "") : "Not in a team";
+  $("teamRegisterNav").hidden = !user || !!myTeam;
   $("teamForm").hidden = !!myTeam;
   $("teamRosterArea").hidden = !myTeam;
   if (myTeam) {
@@ -155,7 +156,7 @@ $("profileEditForm").onsubmit=async e=>{e.preventDefault();const {error}=await d
 $("changePasswordForm").onsubmit=async e=>{e.preventDefault();const password=$("newPassword").value;if(password!==$("confirmPassword").value)return notice("The passwords do not match.",true);const {error}=await db.auth.updateUser({password});if(error)notice(error.message,true);else{$("changePasswordForm").reset();notice("Your password has been changed.");}};
 $("passwordRecoveryForm").onsubmit=async e=>{e.preventDefault();const password=$("recoveryPassword").value;if(password!==$("recoveryPasswordConfirm").value)return notice("The passwords do not match.",true);const {error}=await db.auth.updateUser({password});if(error)notice(error.message,true);else{$("passwordRecoveryForm").reset();show("profilePanel");notice("Your password has been reset successfully.");}};
 $("profileForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("profiles").upsert({id:user.id,gamertag:$("gamertag").value.trim(),activision_id:$("activisionId").value.trim(),platform:$("platform").value,username:$("username").value.trim()||null}); if(error) notice(error.message,true); else {notice("Player profile saved."); await refreshSession();}};
-$("teamForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("teams").insert({name:$("teamName").value.trim(),tag:$("teamTag").value.trim(),region:$("teamRegion").value,captain_id:user.id}); if(error) notice(error.message,true); else {notice("Team request sent for admin approval."); $("teamForm").reset(); await refreshSession();}};
+$("teamForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("teams").insert({name:$("teamName").value.trim(),tag:$("teamTag").value.trim(),region:$("teamRegion").value,captain_id:user.id}); if(error) notice(error.message,true); else {notice("Team request sent for admin approval."); $("teamForm").reset(); await refreshSession(); show("teamsPanel");}};
 $("teamRegionForm").onsubmit=async e=>{e.preventDefault();if(!myTeam||myTeam.captain_id!==user.id)return;const {error}=await db.from("teams").update({region:$("editTeamRegion").value}).eq("id",myTeam.id);if(error)notice(error.message,true);else{notice("Team region updated.");await refreshSession();}};
 $("addPlayerForm").onsubmit=async e=>{e.preventDefault(); const gamertag=$("playerGamertag").value.trim(); const {error}=await db.rpc("add_team_member",{p_gamertag:gamertag}); if(error) notice(error.message,true); else {$("addPlayerForm").reset();notice("Player added to your squad.");await loadMyTeam();await loadTeams();}};
 $("adminRefresh").onclick=loadAdmin;
