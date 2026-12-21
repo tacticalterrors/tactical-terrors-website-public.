@@ -44,6 +44,7 @@ async function loadMyTeam() {
   if (myTeam) {
     const captain = myTeam.captain_id === user.id;
     $("teamRegionForm").hidden = !captain || !!myTeam.region;
+    $("teamLogoForm").hidden = !captain;
     $("editTeamRegion").value = myTeam.region || "";
     $("teamRoster").innerHTML = (myTeam.team_members||[]).map(m => {
       const profile=m.profiles||{};
@@ -264,6 +265,25 @@ $("teamForm").onsubmit=async e=>{
     await refreshSession();
     show("teamsPanel");
   }
+};
+$("teamLogoForm").onsubmit=async e=>{
+  e.preventDefault();
+  if(!myTeam || myTeam.captain_id!==user.id) return notice("Only the team captain can change the team logo.",true);
+  const file=$("teamLogoUpdate").files[0];
+  if(!file) return notice("Choose an image first.",true);
+  if(!["image/png","image/jpeg","image/webp"].includes(file.type)) return notice("Please choose a PNG, JPG or WEBP image.",true);
+  if(file.size>2*1024*1024) return notice("Team logos must be 2 MB or smaller.",true);
+  const ext=file.type==="image/png"?"png":file.type==="image/webp"?"webp":"jpg";
+  const path=user.id+"/"+Date.now()+"."+ext;
+  const upload=await db.storage.from("team-logos").upload(path,file,{contentType:file.type,upsert:false});
+  if(upload.error) return notice("Could not upload team logo: "+upload.error.message,true);
+  const logoUrl=db.storage.from("team-logos").getPublicUrl(path).data.publicUrl;
+  const {error}=await db.from("teams").update({logo_url:logoUrl}).eq("id",myTeam.id).eq("captain_id",user.id);
+  if(error){await db.storage.from("team-logos").remove([path]);return notice("Could not save team logo: "+error.message,true);}
+  $("teamLogoForm").reset();
+  notice("Team logo updated.");
+  await refreshSession();
+  await loadTeams();
 };
 $("teamRegionForm").onsubmit=async e=>{e.preventDefault();if(!myTeam||myTeam.captain_id!==user.id||myTeam.region)return;const region=$("editTeamRegion").value;if(!["EU","NA"].includes(region))return notice("Choose the EU or North American league.",true);const {error}=await db.from("teams").update({region}).eq("id",myTeam.id);if(error)notice(error.message,true);else{notice("Your team has been assigned to the "+(region==="EU"?"EU":"North American")+" league.");await refreshSession();}};
 $("addPlayerForm").onsubmit=async e=>{e.preventDefault(); const gamertag=$("playerGamertag").value.trim(); const {error}=await db.rpc("add_team_member",{p_gamertag:gamertag}); if(error) notice(error.message,true); else {$("addPlayerForm").reset();notice("Player added to your squad.");await loadMyTeam();await loadTeams();}};
