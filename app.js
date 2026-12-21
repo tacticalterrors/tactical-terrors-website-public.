@@ -59,7 +59,7 @@ async function loadMyTeam() {
   }
 }
 async function loadLadder() {
-  const { data, error } = await db.from("teams").select("id,name,tag,region,ladder_position,previous_ladder_position,status,cooldown_until").eq("status","approved").eq("region",activeLeague).not("ladder_position","is",null).order("ladder_position");
+  const { data, error } = await db.from("teams").select("id,name,tag,logo_url,region,ladder_position,previous_ladder_position,status,cooldown_until").eq("status","approved").eq("region",activeLeague).not("ladder_position","is",null).order("ladder_position");
   if (error) return;
   const { data: matches, error: matchError } = await db.from("matches").select("winner_team_id,challenges(challenger_team_id,challenged_team_id)").eq("status","confirmed");
   if (matchError) return notice("Could not load team records: "+matchError.message,true);
@@ -85,12 +85,12 @@ async function loadLadder() {
     const placesAbove=isCaptain ? myTeam.ladder_position-t.ladder_position : 0;
     const eligible=isCaptain && !ownCooling && !cooling && t.id!==myTeam.id && placesAbove>=1 && placesAbove<=3;
     const challengeCell=eligible ? `<button class="small" data-challenge="${t.id}">Challenge</button>` : "";
-    return `<tr><td><strong>#${t.ladder_position}</strong></td><td><strong>${esc(t.name)}</strong><small>${esc(t.tag)} · ${esc(t.region||"Region not set")}</small></td><td class="record-win">${r.wins}</td><td class="record-loss">${r.losses}</td><td class="${movementClass}">${movement}</td><td>${cooldown}</td><td>${challengeCell}</td></tr>`;
+    return `<tr><td><strong>#${t.ladder_position}</strong></td><td><div class="ladder-team">${t.logo_url ? `<img class="team-logo" src="${esc(t.logo_url)}" alt="${esc(t.name)} logo" loading="lazy">` : ""}<div class="ladder-team-copy"><strong>${esc(t.name)}</strong><small>${esc(t.tag)} · ${esc(t.region||"Region not set")}</small></div></div></td><td class="record-win">${r.wins}</td><td class="record-loss">${r.losses}</td><td class="${movementClass}">${movement}</td><td>${cooldown}</td><td>${challengeCell}</td></tr>`;
   }).join("") || `<tr><td colspan="7">No approved teams in the ${activeLeague==="EU"?"EU":"North American"} league yet.</td></tr>`;
   document.querySelectorAll("[data-challenge]").forEach(b => b.onclick = () => createChallenge(b.dataset.challenge));
 }
 async function loadTeams() {
-  const { data, error } = await db.from("teams").select("id,name,tag,region,status,ladder_position,captain_id,team_members(profiles(gamertag,platform))").order("created_at",{ascending:false});
+  const { data, error } = await db.from("teams").select("id,name,tag,logo_url,region,status,ladder_position,captain_id,team_members(profiles(gamertag,platform))").order("created_at",{ascending:false});
   if (error) { notice("Could not load teams: "+error.message,true); return; }
   const { data: matches, error: matchError } = await db.from("matches").select("winner_team_id,challenges(challenger_team_id,challenged_team_id)").eq("status","confirmed");
   if (matchError) { notice("Could not load team records: "+matchError.message,true); return; }
@@ -110,14 +110,14 @@ async function loadTeams() {
   cards.innerHTML = (data||[]).map(t => {
     const r = records[t.id] || {wins:0,losses:0};
     const roster = (t.team_members||[]).map(m => `<span>${esc(m.profiles?.gamertag||"Player")} <i>${esc(m.profiles?.platform||"")}</i></span>`).join("");
-    return `<button type="button" class="team-card team-select" data-team-id="${t.id}" style="display:block;width:100%;text-align:left;color:inherit;cursor:pointer"><div class="team-head"><b>${esc(t.name)}</b><span class="pill">${esc(t.status)}</span></div><p class="muted">${esc(t.tag)} · ${esc(t.region||"Region not set")} · ${t.ladder_position ? "#"+t.ladder_position : "Awaiting position"}</p><div class="roster">${roster}</div><p class="muted">Record: <strong class="record-win">${r.wins} wins</strong> · <strong class="record-loss">${r.losses} losses</strong></p><small class="muted">Select to view team profile →</small></button>`;
+    return `<button type="button" class="team-card team-select" data-team-id="${t.id}" style="display:block;width:100%;text-align:left;color:inherit;cursor:pointer"><div class="team-head"><div class="ladder-team">${t.logo_url ? `<img class="team-logo" src="${esc(t.logo_url)}" alt="${esc(t.name)} logo" loading="lazy">` : ""}<b>${esc(t.name)}</b></div><span class="pill">${esc(t.status)}</span></div><p class="muted">${esc(t.tag)} · ${esc(t.region||"Region not set")} · ${t.ladder_position ? "#"+t.ladder_position : "Awaiting position"}</p><div class="roster">${roster}</div><p class="muted">Record: <strong class="record-win">${r.wins} wins</strong> · <strong class="record-loss">${r.losses} losses</strong></p><small class="muted">Select to view team profile →</small></button>`;
   }).join("") || '<p class="muted">No teams registered yet.</p>';
   document.querySelectorAll("[data-team-id]").forEach(b => b.onclick = () => {
     const t = (data||[]).find(team => team.id === b.dataset.teamId);
     if (!t) return;
     const r = records[t.id] || {wins:0,losses:0};
     const roster = (t.team_members||[]).map(m => `<span>${esc(m.profiles?.gamertag||"Player")} <i>${esc(m.profiles?.platform||"")}</i></span>`).join("") || '<span>No roster members listed.</span>';
-    $("teamDetailContent").innerHTML = `<div class="team-head"><h2>${esc(t.name)}</h2><span class="pill">${esc(t.status)}</span></div><p class="muted">${esc(t.tag)} · ${esc(t.region||"Region not set")} · ${t.ladder_position ? "Ladder position #"+t.ladder_position : "Awaiting ladder position"}</p><div class="grid"><div class="hero-card"><strong>${r.wins}</strong><p>Wins</p></div><div class="hero-card"><strong>${r.losses}</strong><p>Losses</p></div></div><h3>Team roster</h3><div class="roster">${roster}</div>`;
+    $("teamDetailContent").innerHTML = `<div class="team-head"><div class="ladder-team">${t.logo_url ? `<img class="team-profile-logo" src="${esc(t.logo_url)}" alt="${esc(t.name)} logo">` : ""}<h2>${esc(t.name)}</h2></div><span class="pill">${esc(t.status)}</span></div><p class="muted">${esc(t.tag)} · ${esc(t.region||"Region not set")} · ${t.ladder_position ? "Ladder position #"+t.ladder_position : "Awaiting ladder position"}</p><div class="grid"><div class="hero-card"><strong>${r.wins}</strong><p>Wins</p></div><div class="hero-card"><strong>${r.losses}</strong><p>Losses</p></div></div><h3>Team roster</h3><div class="roster">${roster}</div>`;
     cards.hidden = true;
     $("teamDetail").hidden = false;
   });
@@ -218,7 +218,32 @@ $("profileEditForm").onsubmit=async e=>{e.preventDefault();const {error}=await d
 $("changePasswordForm").onsubmit=async e=>{e.preventDefault();const password=$("newPassword").value;if(password!==$("confirmPassword").value)return notice("The passwords do not match.",true);const {error}=await db.auth.updateUser({password});if(error)notice(error.message,true);else{$("changePasswordForm").reset();notice("Your password has been changed.");}};
 $("passwordRecoveryForm").onsubmit=async e=>{e.preventDefault();const password=$("recoveryPassword").value;if(password!==$("recoveryPasswordConfirm").value)return notice("The passwords do not match.",true);const {error}=await db.auth.updateUser({password});if(error)notice(error.message,true);else{$("passwordRecoveryForm").reset();show("profilePanel");notice("Your password has been reset successfully.");}};
 $("profileForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("profiles").upsert({id:user.id,gamertag:$("gamertag").value.trim(),activision_id:$("activisionId").value.trim(),platform:$("platform").value,username:$("username").value.trim()||null}); if(error) notice(error.message,true); else {notice("Player profile saved."); await refreshSession();}};
-$("teamForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("teams").insert({name:$("teamName").value.trim(),tag:$("teamTag").value.trim(),region:$("teamRegion").value,captain_id:user.id}); if(error) notice(error.message,true); else {notice("Team request sent for admin approval."); $("teamForm").reset(); await refreshSession(); show("teamsPanel");}};
+$("teamForm").onsubmit=async e=>{
+  e.preventDefault();
+  if(!user) return notice("Sign in before registering a team.",true);
+  const file=$("teamLogo").files[0];
+  const allowed=["image/png","image/jpeg","image/webp"];
+  if(file && !allowed.includes(file.type)) return notice("Please choose a PNG, JPG or WEBP image.",true);
+  if(file && file.size>2*1024*1024) return notice("Team logos must be 2 MB or smaller.",true);
+  let logoUrl=null, logoPath=null;
+  if(file){
+    const ext=file.type==="image/png"?"png":file.type==="image/webp"?"webp":"jpg";
+    logoPath=user.id+"/"+Date.now()+"."+ext;
+    const upload=await db.storage.from("team-logos").upload(logoPath,file,{contentType:file.type,upsert:false});
+    if(upload.error) return notice("Could not upload team logo: "+upload.error.message,true);
+    logoUrl=db.storage.from("team-logos").getPublicUrl(logoPath).data.publicUrl;
+  }
+  const {error}=await db.from("teams").insert({name:$("teamName").value.trim(),tag:$("teamTag").value.trim(),region:$("teamRegion").value,captain_id:user.id,logo_url:logoUrl});
+  if(error){
+    if(logoPath) await db.storage.from("team-logos").remove([logoPath]);
+    notice(error.message,true);
+  } else {
+    notice("Team request sent for admin approval.");
+    $("teamForm").reset();
+    await refreshSession();
+    show("teamsPanel");
+  }
+};
 $("teamRegionForm").onsubmit=async e=>{e.preventDefault();if(!myTeam||myTeam.captain_id!==user.id||myTeam.region)return;const region=$("editTeamRegion").value;if(!["EU","NA"].includes(region))return notice("Choose the EU or North American league.",true);const {error}=await db.from("teams").update({region}).eq("id",myTeam.id);if(error)notice(error.message,true);else{notice("Your team has been assigned to the "+(region==="EU"?"EU":"North American")+" league.");await refreshSession();}};
 $("addPlayerForm").onsubmit=async e=>{e.preventDefault(); const gamertag=$("playerGamertag").value.trim(); const {error}=await db.rpc("add_team_member",{p_gamertag:gamertag}); if(error) notice(error.message,true); else {$("addPlayerForm").reset();notice("Player added to your squad.");await loadMyTeam();await loadTeams();}};
 $("adminRefresh").onclick=loadAdmin;
