@@ -1,0 +1,25 @@
+name: Check MW4 Ladder
+on:
+  push:
+    branches:
+      - mw4-ladder-rebuild
+  pull_request:
+    branches:
+      - main
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: node --check app.js
+      - name: Check required page elements
+        run: |
+          grep -q 'id="signupForm"' index.html
+          grep -q 'id="profileForm"' index.html
+          grep -q 'id="teamForm"' index.html
+          grep -q 'id="adminDisputes"' index.html
+          grep -q 'src="./app.js"' index.html
