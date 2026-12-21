@@ -329,12 +329,16 @@ async function loadAdmin() {
     const {error:addErr}=await db.from("team_members").insert({team_id:id,user_id:captainId,role:"captain"});
     if(addErr)return notice("Team saved, captain roster update failed: "+addErr.message,true);
    }else{
-    const {error:roleErr}=await db.from("team_members").update({role:"captain"}).eq("team_id",id).eq("user_id",captainId);
-    if(roleErr)return notice(roleErr.message,true);
+    const {error:removeNew}=await db.from("team_members").delete().eq("team_id",id).eq("user_id",captainId);
+    if(removeNew)return notice(removeNew.message,true);
+    const {error:addNew}=await db.from("team_members").insert({team_id:id,user_id:captainId,role:"captain"});
+    if(addNew)return notice(addNew.message,true);
    }
    if(members.some(m=>m.user_id===team.captain_id)){
-    const {error:oldErr}=await db.from("team_members").update({role:"player"}).eq("team_id",id).eq("user_id",team.captain_id);
-    if(oldErr)return notice(oldErr.message,true);
+    const {error:removeOld}=await db.from("team_members").delete().eq("team_id",id).eq("user_id",team.captain_id);
+    if(removeOld)return notice(removeOld.message,true);
+    const {error:addOld}=await db.from("team_members").insert({team_id:id,user_id:team.captain_id,role:"player"});
+    if(addOld)return notice(addOld.message,true);
    }
   }
   notice("Team details saved.");await refreshSession();await loadAdmin();
