@@ -1,5 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
+const { createClient } = window.supabase;
 const SUPABASE_URL = "https://eqihrvghatrqtgtfldeu.supabase.co";
 const SUPABASE_KEY = "sb_publishable_6ba-701nOpTNzZWnU81i8g_RdmH7x_A";
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
