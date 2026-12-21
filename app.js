@@ -6,7 +6,7 @@ const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const MW4_MAPS = ["Coal","Lotus","Munition","Reactor U92","Rooftops","Silkworm"];
 const MW4_MAP_IMAGES = {"Cachette":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/cachette/MW4-CACHETTE-001.webp","Coal":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/coal/MW4-COAL-001.webp","Lithium":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/lithium/MW4-LITHIUM-001.webp","Lotus":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/lotus/MW4-LOTUS-001.webp","Mumbai":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/mumbai/MW4-MUMBAI-001.webp","Munition":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/munition/MW4-MUNITION-001.webp","Nautical":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/nautical/MW4-NAUTICAL-001.webp","Reactor U92":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/reactor-u92/MW4-REACTOR-U92-001.webp","Rooftops":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/rooftops/MW4-ROOFTOPS-001.webp","Sentry":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/sentry/MW4-SENTRY-001.webp","Silkworm":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/silkworm/MW4-SILKWORM-001.webp","Transit 213":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/guides/games/mw4/tac-map/transit-213/MW4-TRANSIT-213-001.webp","Backstab":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/blog/body/mw4/s1-mp-dmz-announcement/MW4-SEASON-1-ANNOUNCEMENT-003.webp","Canyon":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/blog/body/mw4/s1-mp-dmz-announcement/MW4-SEASON-1-ANNOUNCEMENT-005.webp","Shoot House":"https://www.callofduty.com/content/dam/atvi/callofduty/cod-touchui/blog/body/mw4/s1-mp-dmz-announcement/MW4-SEASON-1-ANNOUNCEMENT-007.webp"};
 const $ = (id) => document.getElementById(id);
-let user = null, isAdmin = false, myTeam = null, hasPlayerProfile = false;
+let user = null, isAdmin = false, myTeam = null, hasPlayerProfile = false, activeLeague = "EU";
 
 function notice(message, error=false) {
   const el = $("notice"); el.textContent = message; el.className = error ? "notice error" : "notice";
@@ -25,6 +25,7 @@ async function refreshSession() {
     const { data: admin } = await db.rpc("current_user_is_admin");
     isAdmin = !!admin; $("adminNav").hidden = !isAdmin;
   } else { isAdmin = false; myTeam = null; $("adminNav").hidden = true; $("profileNav").hidden = true; }
+  $("ladderEuBtn").classList.toggle("ghost",activeLeague!=="EU"); $("ladderNaBtn").classList.toggle("ghost",activeLeague!=="NA");
   await Promise.all([loadLadder(),loadTeams(),loadChallenges(),loadMatches()]);
 }
 async function loadMyTeam() {
@@ -43,8 +44,6 @@ async function loadMyTeam() {
   $("teamRosterArea").hidden = !myTeam;
   if (myTeam) {
     const captain = myTeam.captain_id === user.id;
-    $("teamRegionForm").hidden = !captain;
-    $("editTeamRegion").value = myTeam.region || "UK";
     $("teamRoster").innerHTML = (myTeam.team_members||[]).map(m => {
       const profile=m.profiles||{};
       return `<span>${esc(profile.gamertag||"Player")} <i>${esc(profile.platform||"")}</i> · ${esc(m.role)} ${captain && m.role==="player" ? `<button class="small ghost" data-remove-player="${m.user_id}">Remove</button>` : ""}</span>`;
@@ -58,7 +57,7 @@ async function loadMyTeam() {
   }
 }
 async function loadLadder() {
-  const { data, error } = await db.from("teams").select("id,name,tag,region,ladder_position,previous_ladder_position,status,cooldown_until").eq("status","approved").not("ladder_position","is",null).order("ladder_position");
+  const { data, error } = await db.from("teams").select("id,name,tag,region,ladder_position,previous_ladder_position,status,cooldown_until").eq("status","approved").eq("region",activeLeague).not("ladder_position","is",null).order("ladder_position");
   if (error) return;
   const { data: matches, error: matchError } = await db.from("matches").select("winner_team_id,challenges(challenger_team_id,challenged_team_id)").eq("status","confirmed");
   if (matchError) return notice("Could not load team records: "+matchError.message,true);
@@ -72,7 +71,7 @@ async function loadLadder() {
       else if(m.winner_team_id) records[teamId].losses++;
     });
   });
-  const isCaptain=!!(user && myTeam && myTeam.captain_id===user.id && myTeam.status==="approved" && myTeam.ladder_position);
+  const isCaptain=!!(user && myTeam && myTeam.captain_id===user.id && myTeam.status==="approved" && myTeam.ladder_position && myTeam.region===activeLeague);
   const ownCooling=isCaptain && myTeam.cooldown_until && new Date(myTeam.cooldown_until)>new Date();
   $("ladderRows").innerHTML = (data||[]).map(t => {
     const r=records[t.id]||{wins:0,losses:0};
@@ -85,7 +84,7 @@ async function loadLadder() {
     const eligible=isCaptain && !ownCooling && !cooling && t.id!==myTeam.id && placesAbove>=1 && placesAbove<=3;
     const challengeCell=eligible ? `<button class="small" data-challenge="${t.id}">Challenge</button>` : "";
     return `<tr><td><strong>#${t.ladder_position}</strong></td><td><strong>${esc(t.name)}</strong><small>${esc(t.tag)} · ${esc(t.region||"Region not set")}</small></td><td class="record-win">${r.wins}</td><td class="record-loss">${r.losses}</td><td class="${movementClass}">${movement}</td><td>${cooldown}</td><td>${challengeCell}</td></tr>`;
-  }).join("") || '<tr><td colspan="7">No approved teams on the ladder yet.</td></tr>';
+  }).join("") || `<tr><td colspan="7">No approved teams in the ${activeLeague==="EU"?"EU":"North American"} league yet.</td></tr>`;
   document.querySelectorAll("[data-challenge]").forEach(b => b.onclick = () => createChallenge(b.dataset.challenge));
 }
 async function loadTeams() {
@@ -168,6 +167,9 @@ async function loadMatches() {
 async function createChallenge(targetId) {
   if (!user || !myTeam) return notice("Sign in and join a team before challenging.",true);
   if (myTeam.id===targetId) return notice("You cannot challenge your own team.",true);
+  if (!myTeam.region || myTeam.region!==activeLeague) return notice("Your team can only challenge within its assigned league.",true);
+  const {data: targetTeam, error: targetError}=await db.from("teams").select("region").eq("id",targetId).maybeSingle();
+  if (targetError || !targetTeam || targetTeam.region!==myTeam.region) return notice("You can only challenge teams in your own league.",true);
   const selectedMap = $("challengeMap")?.value;
   if (!MW4_MAPS.includes(selectedMap)) return notice("Choose a MW4 map before sending the challenge.",true);
   const { error } = await db.from("challenges").insert({challenger_team_id:myTeam.id,challenged_team_id:targetId,created_by:user.id,selected_map:selectedMap});
@@ -215,21 +217,22 @@ $("changePasswordForm").onsubmit=async e=>{e.preventDefault();const password=$("
 $("passwordRecoveryForm").onsubmit=async e=>{e.preventDefault();const password=$("recoveryPassword").value;if(password!==$("recoveryPasswordConfirm").value)return notice("The passwords do not match.",true);const {error}=await db.auth.updateUser({password});if(error)notice(error.message,true);else{$("passwordRecoveryForm").reset();show("profilePanel");notice("Your password has been reset successfully.");}};
 $("profileForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("profiles").upsert({id:user.id,gamertag:$("gamertag").value.trim(),activision_id:$("activisionId").value.trim(),platform:$("platform").value,username:$("username").value.trim()||null}); if(error) notice(error.message,true); else {notice("Player profile saved."); await refreshSession();}};
 $("teamForm").onsubmit=async e=>{e.preventDefault(); const {error}=await db.from("teams").insert({name:$("teamName").value.trim(),tag:$("teamTag").value.trim(),region:$("teamRegion").value,captain_id:user.id}); if(error) notice(error.message,true); else {notice("Team request sent for admin approval."); $("teamForm").reset(); await refreshSession(); show("teamsPanel");}};
-$("teamRegionForm").onsubmit=async e=>{e.preventDefault();if(!myTeam||myTeam.captain_id!==user.id)return;const {error}=await db.from("teams").update({region:$("editTeamRegion").value}).eq("id",myTeam.id);if(error)notice(error.message,true);else{notice("Team region updated.");await refreshSession();}};
 $("addPlayerForm").onsubmit=async e=>{e.preventDefault(); const gamertag=$("playerGamertag").value.trim(); const {error}=await db.rpc("add_team_member",{p_gamertag:gamertag}); if(error) notice(error.message,true); else {$("addPlayerForm").reset();notice("Player added to your squad.");await loadMyTeam();await loadTeams();}};
 $("adminRefresh").onclick=loadAdmin;
 async function loadAdmin() {
   if(!isAdmin) return;
   const {data,error}=await db.from("teams").select("*").order("created_at",{ascending:false});
   if(error) return notice(error.message,true);
-  $("adminTeams").innerHTML=(data||[]).map(t=>`<article class="item"><b>${esc(t.name)} · ${esc(t.status)}</b><div class="admin-controls"><input type="number" min="1" placeholder="Position" id="pos-${t.id}" value="${t.ladder_position||""}"><button data-approve="${t.id}">Approve / save</button><button class="ghost" data-reject="${t.id}">Reject</button></div></article>`).join("");
-  document.querySelectorAll("[data-approve]").forEach(b=>b.onclick=async()=>{const pos=Number($("pos-"+b.dataset.approve).value);const {error}=await db.from("teams").update({status:"approved",ladder_position:pos}).eq("id",b.dataset.approve);if(error)notice(error.message,true);else{notice("Team approved and ladder position saved.");await refreshSession();}});
+  $("adminTeams").innerHTML=(data||[]).map(t=>`<article class="item"><b>${esc(t.name)} · ${esc(t.status)}</b><div class="admin-controls"><select id="league-${t.id}" aria-label="League for ${esc(t.name)}"><option value="">Choose league</option><option value="EU" ${t.region==="EU"?"selected":""}>EU — UK &amp; Europe</option><option value="NA" ${t.region==="NA"?"selected":""}>North America</option></select><input type="number" min="1" placeholder="Position in league" id="pos-${t.id}" value="${t.ladder_position||""}"><button data-approve="${t.id}">Approve / save</button><button class="ghost" data-reject="${t.id}">Reject</button></div></article>`).join("");
+  document.querySelectorAll("[data-approve]").forEach(b=>b.onclick=async()=>{const region=$("league-"+b.dataset.approve).value;const pos=Number($("pos-"+b.dataset.approve).value);if(!["EU","NA"].includes(region))return notice("Choose the EU or North American league first.",true);if(!Number.isInteger(pos)||pos<1)return notice("Enter a valid position within that league.",true);const {error}=await db.from("teams").update({region,status:"approved",ladder_position:pos}).eq("id",b.dataset.approve);if(error)notice(error.message,true);else{notice("Team approved in its selected league and position saved.");await refreshSession();}});
   document.querySelectorAll("[data-reject]").forEach(b=>b.onclick=async()=>{const {error}=await db.from("teams").update({status:"rejected"}).eq("id",b.dataset.reject);if(error)notice(error.message,true);else{notice("Team rejected.");await refreshSession();}});
   const {data: disputes, error: disputeError}=await db.from("disputes").select("id,reason,status,admin_notes,matches(challenges(challenger:teams!challenges_challenger_team_id_fkey(name),challenged:teams!challenges_challenged_team_id_fkey(name)))").order("created_at",{ascending:false});
   if(disputeError) notice(disputeError.message,true);
   $("adminDisputes").innerHTML=(disputes||[]).map(d=>{const c=d.matches?.challenges||{};return "<article class=\"item\"><b>"+esc(c.challenger?.name||"Team")+" vs "+esc(c.challenged?.name||"Team")+" · "+esc(d.status)+"</b><p>"+esc(d.reason)+"</p>"+(d.admin_notes?"<p class=\"muted\">Admin note: "+esc(d.admin_notes)+"</p>":"")+(d.status==="open"?"<button data-resolve=\""+d.id+"\">Resolve dispute</button>":"")+"</article>";}).join("") || "<p class=\"muted\">No disputes raised.</p>";
   document.querySelectorAll("[data-resolve]").forEach(b=>b.onclick=async()=>{const notes=prompt("Enter the admin decision / notes:");if(notes===null)return;const {error}=await db.from("disputes").update({status:"resolved",admin_notes:notes,resolved_at:new Date().toISOString()}).eq("id",b.dataset.resolve);if(error)notice(error.message,true);else{notice("Dispute marked as resolved.");await loadAdmin();}});
 }
+$("ladderEuBtn").onclick=()=>{activeLeague="EU";$("ladderEuBtn").classList.remove("ghost");$("ladderNaBtn").classList.add("ghost");loadLadder();};
+$("ladderNaBtn").onclick=()=>{activeLeague="NA";$("ladderNaBtn").classList.remove("ghost");$("ladderEuBtn").classList.add("ghost");loadLadder();};
 const menuToggle = $("menuToggle");
 const siteMenu = $("siteMenu");
 function closeSiteMenu() {
