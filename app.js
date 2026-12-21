@@ -68,13 +68,19 @@ async function loadLadder() {
       else if(m.winner_team_id) records[teamId].losses++;
     });
   });
+  const isCaptain=!!(user && myTeam && myTeam.captain_id===user.id && myTeam.status==="approved" && myTeam.ladder_position);
+  const ownCooling=isCaptain && myTeam.cooldown_until && new Date(myTeam.cooldown_until)>new Date();
   $("ladderRows").innerHTML = (data||[]).map(t => {
     const r=records[t.id]||{wins:0,losses:0};
     const previous=t.previous_ladder_position;
     const movement=previous==null||previous===t.ladder_position?"—":previous>t.ladder_position?"↑ "+(previous-t.ladder_position):"↓ "+(t.ladder_position-previous);
     const movementClass=movement.startsWith("↑")?"move-up":movement.startsWith("↓")?"move-down":"move-same";
-    const cooldown=t.cooldown_until && new Date(t.cooldown_until)>new Date() ? "24h cooldown" : "Ready";
-    return `<tr><td><strong>#${t.ladder_position}</strong></td><td><strong>${esc(t.name)}</strong><small>${esc(t.tag)}</small></td><td class="record-win">${r.wins}</td><td class="record-loss">${r.losses}</td><td class="${movementClass}">${movement}</td><td>${cooldown}</td><td><button class="small" data-challenge="${t.id}">Challenge</button></td></tr>`;
+    const cooling=t.cooldown_until && new Date(t.cooldown_until)>new Date();
+    const cooldown=cooling ? "24h cooldown" : "Ready";
+    const placesAbove=isCaptain ? myTeam.ladder_position-t.ladder_position : 0;
+    const eligible=isCaptain && !ownCooling && !cooling && t.id!==myTeam.id && placesAbove>=1 && placesAbove<=3;
+    const challengeCell=eligible ? `<button class="small" data-challenge="${t.id}">Challenge</button>` : "";
+    return `<tr><td><strong>#${t.ladder_position}</strong></td><td><strong>${esc(t.name)}</strong><small>${esc(t.tag)}</small></td><td class="record-win">${r.wins}</td><td class="record-loss">${r.losses}</td><td class="${movementClass}">${movement}</td><td>${cooldown}</td><td>${challengeCell}</td></tr>`;
   }).join("") || '<tr><td colspan="7">No approved teams on the ladder yet.</td></tr>';
   document.querySelectorAll("[data-challenge]").forEach(b => b.onclick = () => createChallenge(b.dataset.challenge));
 }
