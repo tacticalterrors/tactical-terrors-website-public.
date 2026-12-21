@@ -3,6 +3,7 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 const SUPABASE_URL = "https://eqihrvghatrqtgtfldeu.supabase.co";
 const SUPABASE_KEY = "sb_publishable_6ba-701nOpTNzZWnU81i8g_RdmH7x_A";
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
+const MW4_MAPS = ["Cachette","Coal","Lithium","Lotus","Mumbai","Munition","Nautical","Reactor U92","Rooftops","Sentry","Silkworm","Transit 213","Shipment","Backstab","Canyon","Shoot House","Kill Block: Crash"];
 const $ = (id) => document.getElementById(id);
 let user = null, isAdmin = false, myTeam = null;
 
@@ -95,18 +96,18 @@ async function loadChallenges() {
   const { data } = await db.from("challenges").select("*,challenger:teams!challenges_challenger_team_id_fkey(name,tag,ladder_position,captain_id),challenged:teams!challenges_challenged_team_id_fkey(name,tag,ladder_position,captain_id)").order("proposed_at",{ascending:false});
   $("challengeList").innerHTML = (data||[]).map(c => {
     const incoming = c.challenged?.captain_id === user.id && c.status === "pending";
-    return `<article class="item"><b>${esc(c.challenger?.name)} (#${c.challenger?.ladder_position}) → ${esc(c.challenged?.name)} (#${c.challenged?.ladder_position})</b><p class="muted">${esc(c.status)}</p>${incoming ? `<button data-accept="${c.id}">Accept</button> <button class="ghost" data-decline="${c.id}">Decline</button>` : ""}</article>`;
+    return `<article class="item"><b>${esc(c.challenger?.name)} (#${c.challenger?.ladder_position}) → ${esc(c.challenged?.name)} (#${c.challenged?.ladder_position})</b><p class="muted">${esc(c.status)} · Map selected by challenger: <strong>${esc(c.selected_map||"Not selected")}</strong></p>${incoming ? `<button data-accept="${c.id}">Accept</button> <button class="ghost" data-decline="${c.id}">Decline</button>` : ""}</article>`;
   }).join("") || '<p class="muted">No challenges yet.</p>';
   document.querySelectorAll("[data-accept]").forEach(b=>b.onclick=()=>respond(b.dataset.accept,true));
   document.querySelectorAll("[data-decline]").forEach(b=>b.onclick=()=>respond(b.dataset.decline,false));
 }
 async function loadMatches() {
   if (!user) { $("matchList").innerHTML = '<p class="muted">Sign in to view matches.</p>'; return; }
-  const { data } = await db.from("matches").select("*,challenges(challenger:teams!challenges_challenger_team_id_fkey(id,name,captain_id),challenged:teams!challenges_challenged_team_id_fkey(id,name,captain_id))").order("created_at",{ascending:false});
+  const { data } = await db.from("matches").select("*,challenges(selected_map,challenger:teams!challenges_challenger_team_id_fkey(id,name,captain_id),challenged:teams!challenges_challenged_team_id_fkey(id,name,captain_id))").order("created_at",{ascending:false});
   $("matchList").innerHTML = (data||[]).map(m => {
     const c=m.challenges||{}, mine = c.challenger?.captain_id===user.id || c.challenged?.captain_id===user.id;
     const otherConfirmed = c.challenger?.captain_id===user.id ? m.challenged_confirmed : m.challenger_confirmed;
-    return `<article class="item"><b>${esc(c.challenger?.name)} vs ${esc(c.challenged?.name)}</b><p class="muted">${esc(m.status.replaceAll("_"," "))}</p>${m.evidence_path ? '<span class="muted">Screenshot evidence submitted</span>' : ""}${mine && m.status==="awaiting_confirmation" && !otherConfirmed ? `<button data-confirm="${m.id}">Confirm result</button>` : ""}${mine && m.status==="awaiting_result" ? `<button data-result="${m.id}" data-a="${c.challenger?.id}" data-b="${c.challenged?.id}">Submit result</button>` : ""}${mine && m.status!=="confirmed" ? `<button class="ghost" data-dispute="${m.id}">Raise dispute</button>` : ""}</article>`;
+    return `<article class="item"><b>${esc(c.challenger?.name)} vs ${esc(c.challenged?.name)}</b><p class="muted">${esc(m.status.replaceAll("_"," "))} · Map: <strong>${esc(c.selected_map||"Not recorded")}</strong></p>${m.evidence_path ? '<span class="muted">Screenshot evidence submitted</span>' : ""}${mine && m.status==="awaiting_confirmation" && !otherConfirmed ? `<button data-confirm="${m.id}">Confirm result</button>` : ""}${mine && m.status==="awaiting_result" ? `<button data-result="${m.id}" data-a="${c.challenger?.id}" data-b="${c.challenged?.id}">Submit result</button>` : ""}${mine && m.status!=="confirmed" ? `<button class="ghost" data-dispute="${m.id}">Raise dispute</button>` : ""}</article>`;
   }).join("") || '<p class="muted">No matches yet.</p>';
   document.querySelectorAll("[data-confirm]").forEach(b=>b.onclick=()=>confirmResult(b.dataset.confirm));
   document.querySelectorAll("[data-result]").forEach(b=>b.onclick=()=>submitResult(b.dataset.result,b.dataset.a,b.dataset.b));
@@ -115,7 +116,9 @@ async function loadMatches() {
 async function createChallenge(targetId) {
   if (!user || !myTeam) return notice("Sign in and join a team before challenging.",true);
   if (myTeam.id===targetId) return notice("You cannot challenge your own team.",true);
-  const { error } = await db.from("challenges").insert({challenger_team_id:myTeam.id,challenged_team_id:targetId,created_by:user.id});
+  const selectedMap = $("challengeMap")?.value;
+  if (!MW4_MAPS.includes(selectedMap)) return notice("Choose a MW4 map before sending the challenge.",true);
+  const { error } = await db.from("challenges").insert({challenger_team_id:myTeam.id,challenged_team_id:targetId,created_by:user.id,selected_map:selectedMap});
   if (error) notice(error.message,true); else { notice("Challenge sent to the opposing captain."); await loadChallenges(); }
 }
 async function respond(id,accept) {
