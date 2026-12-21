@@ -16,7 +16,7 @@ function esc(v="") { return String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<"
 function show(id) { document.querySelectorAll(".panel").forEach(p => p.hidden = p.id !== id); $("accountArea").hidden = id !== "teamsPanel" || !user; $("profileSetup").hidden = id !== "profilePanel" || !!document.getElementById("editGamertag").value; document.querySelectorAll("[data-panel]").forEach(b => b.classList.toggle("active", b.dataset.panel === id)); }
 async function refreshSession() {
   const { data } = await db.auth.getSession(); user = data.session?.user ?? null;
-  $("authArea").hidden = !!user; $("accountArea").hidden = true; $("signInNav").hidden = !!user; $("challengesNav").hidden = !user; $("matchesNav").hidden = !user;
+  $("registerPanel").hidden = !!user; $("accountArea").hidden = true; $("challengesNav").hidden = !user; $("matchesNav").hidden = !user;
   $("accountLabel").textContent = user?.email || ""; $("logoutBtn").hidden = !user;
   if (user) {
     const { data: p } = await db.from("profiles").select("*").eq("id",user.id).maybeSingle();
@@ -24,7 +24,7 @@ async function refreshSession() {
     else { $("profileSetup").hidden = true; $("profileNav").hidden = false; $("editGamertag").value=p.gamertag||""; $("editActivisionId").value=p.activision_id||""; $("editPlatform").value=p.platform||"Xbox"; $("editUsername").value=p.username||""; await loadMyTeam(); }
     const { data: admin } = await db.rpc("current_user_is_admin");
     isAdmin = !!admin; $("adminNav").hidden = !isAdmin;
-  } else { isAdmin = false; myTeam = null; $("adminNav").hidden = true; $("profileNav").hidden = true; $("signInNav").hidden = false; }
+  } else { isAdmin = false; myTeam = null; $("adminNav").hidden = true; $("profileNav").hidden = true; }
   await Promise.all([loadLadder(),loadTeams(),loadChallenges(),loadMatches()]);
 }
 async function loadMyTeam() {
@@ -147,7 +147,8 @@ async function confirmResult(id) {
   const { error } = await db.rpc("confirm_match_result",{p_match_id:id});
   if (error) notice(error.message,true); else { notice("Confirmation recorded. Ladder updates when both captains confirm."); await refreshSession(); }
 }
-$("signupForm").onsubmit=async e=>{e.preventDefault(); const credentials={email:$("email").value,password:$("password").value}; const result=e.submitter?.value==="login" ? await db.auth.signInWithPassword(credentials) : await db.auth.signUp(credentials); if(result.error) notice(result.error.message,true); else {notice(e.submitter?.value==="login"?"Signed in.":"Registration started. Check your email if confirmation is enabled."); await refreshSession();}};
+$("loginForm").onsubmit=async e=>{e.preventDefault();const credentials={email:$("email").value.trim(),password:$("password").value};const result=await db.auth.signInWithPassword(credentials);if(result.error)notice(result.error.message,true);else{notice("Signed in.");await refreshSession();show("ladderPanel");}};
+$("signupForm").onsubmit=async e=>{e.preventDefault();const credentials={email:$("signupEmail").value.trim(),password:$("signupPassword").value};const result=await db.auth.signUp(credentials);if(result.error)notice(result.error.message,true);else{notice("Registration started. Check your email if confirmation is enabled.");$("signupForm").reset();}};
 $("logoutBtn").onclick=async()=>{await db.auth.signOut(); await refreshSession();};
 $("forgotPasswordBtn").onclick=async()=>{const email=$("email").value.trim()||prompt("Enter the email address used for your TTR account:");if(!email)return;const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin});if(error)notice(error.message,true);else notice("Password reset email sent. Check your inbox and junk folder.");};
 $("profileEditForm").onsubmit=async e=>{e.preventDefault();const {error}=await db.from("profiles").update({gamertag:$("editGamertag").value.trim(),activision_id:$("editActivisionId").value.trim(),platform:$("editPlatform").value,username:$("editUsername").value.trim()||null}).eq("id",user.id);if(error)notice(error.message,true);else{notice("Player profile updated.");await loadMyTeam();await loadTeams();}};
@@ -173,5 +174,5 @@ async function loadAdmin() {
 document.querySelectorAll("[data-panel]").forEach(b=>b.onclick=()=>{show(b.dataset.panel);if(b.dataset.panel==="adminPanel")loadAdmin();});
 db.auth.onAuthStateChange((event)=>{if(event==="PASSWORD_RECOVERY"){show("passwordRecoveryPanel");notice("Choose a new password for your account.");}setTimeout(refreshSession,0);});
 $("adminNav").hidden=true;
-show("ladderPanel");
+show("landingPanel");
 refreshSession();
